@@ -113,12 +113,13 @@ export default function Home() {
     }
     const position = history?.positions[target.id];
     const resumeAt = position?.episode === number ? position.seconds : 0;
+    remember(target.id, { episode: number, seconds: resumeAt });
     setSelection({ series: target, episode: number, resumeAt });
     setTab('forYou');
     setPage({ kind: 'player' });
     setSheet(false);
     setLocked(null);
-  }, [history?.positions, planActive]);
+  }, [history?.positions, planActive, remember]);
 
   useEffect(() => {
     if (locked && planActive && !planOpen) openEpisode(locked.series, locked.item.number);
