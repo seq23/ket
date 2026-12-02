@@ -2,21 +2,30 @@
   "app": "KET",
   "journeys": [
     {
-      "name": "first-open",
+      "name": "free-episodes",
       "start": "/",
       "steps": [
-        {
-          "see": "Lagos to Houston",
-          "id": "first-series"
-        },
-        {
-          "see": "Episode 1 of 20",
-          "id": "episode-count"
-        },
-        {
-          "see": "Placeholder — episode not filmed yet",
-          "id": "placeholder"
-        }
+        { "id": "autoplay", "see": "Lagos to Houston", "media": "playing", "seconds": 0.1 },
+        { "id": "placeholder", "see": "Placeholder — episode not filmed yet" },
+        { "id": "swipe-to-two", "swipe": "up", "see": "Episode 2 of 20", "media": "playing" },
+        { "id": "pause", "tapId": "playback-toggle", "see": "The Old Promise", "media": "paused" },
+        { "id": "swipe-back", "swipe": "down", "see": "Episode 1 of 20", "media": "playing" },
+        { "id": "open-episodes", "tapId": "open-episodes", "see": "Episodes", "seeId": "episode-6" },
+        { "id": "open-six", "tapId": "episode-6", "see": "Episode 6 of 20", "media": "playing", "seconds": 2 },
+        { "id": "remember-progress", "reload": true, "see": "Episode 6 of 20", "media": "playing", "seconds": 1.5 },
+        { "id": "lock-seven", "swipe": "up", "see": "Episode 7 is locked", "media": "paused" }
+      ]
+    },
+    {
+      "name": "browse-series",
+      "start": "/",
+      "steps": [
+        { "id": "browse", "tapId": "browse-series", "see": "Royalty", "shelves": 4 },
+        { "id": "open-series", "tapId": "series-heir-from-accra", "see": "Start watching" },
+        { "id": "open-first-episode", "tap": "Start watching", "see": "The Empty Chair", "media": "playing" },
+        { "id": "save", "tapId": "save-series", "see": "The Heir from Accra" },
+        { "id": "library", "tap": "Library", "see": "Saved series" },
+        { "id": "saved-on-reopen", "reload": true, "seeRole": { "role": "button", "name": "Remove saved series" }, "media": "playing" }
       ]
     }
   ]

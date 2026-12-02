@@ -5,6 +5,26 @@ import { chromium } from 'playwright';
 
 const origin = 'http://127.0.0.1:4173';
 const output = 'tap-artifacts';
+const timeout = 15_000;
+
+async function swipe(page, context, direction) {
+  const surface = await page.getByTestId('swipe-surface').boundingBox();
+  assert.ok(surface, 'Swipe surface is visible');
+  const x = Math.round(surface.x + surface.width * 0.46);
+  const start = Math.round(surface.y + surface.height * 0.52);
+  const distance = direction === 'up' ? -110 : 110;
+  const session = await context.newCDPSession(page);
+  try {
+    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: start }] });
+    for (let index = 1; index <= 6; index++) {
+      const y = start + Math.round(distance * index / 6);
+      await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] });
+    }
+    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  } finally {
+    await session.detach();
+  }
+}
 const flow = JSON.parse(await readFile(new URL('../tap-through.json', import.meta.url), 'utf8'));
 
 assert.ok(flow.journeys.length, 'Configure at least one tap-through journey');
@@ -29,8 +49,8 @@ try {
           recordVideo: { dir: path, size: viewport },
         });
         const errors = [];
+        const page = await context.newPage();
         try {
-          const page = await context.newPage();
           page.on('pageerror', (error) => errors.push(error.message));
           page.on('console', (message) => {
             if (message.type() === 'error') errors.push(message.text());
@@ -43,16 +63,42 @@ try {
           const response = await page.goto(new URL(journey.start, origin).href);
           assert.ok(response?.ok(), `Failed to load ${journey.start}`);
           for (const step of journey.steps) {
-            if (step.tap) await page.getByText(step.tap, { exact: true }).tap({ timeout: 5_000 });
+            if (step.tap) await page.getByText(step.tap, { exact: true }).tap({ timeout });
+            if (step.tapId) await page.getByTestId(step.tapId).tap({ timeout });
+            if (step.reload) await page.reload();
+            if (step.swipe) await swipe(page, context, step.swipe);
+
             const expected = step.see ?? step.then;
-            assert.ok(expected, `Step ${step.id} must assert what appears on screen`);
-            await page.getByText(expected, { exact: true }).waitFor({ state: 'visible', timeout: 5_000 });
+            assert.ok(expected || step.seeId || step.seeRole, `Step ${step.id} must assert what appears on screen`);
+            if (expected) await page.getByText(expected, { exact: true }).waitFor({ state: 'visible', timeout });
+            if (step.seeId) await page.getByTestId(step.seeId).waitFor({ state: 'visible', timeout });
+            if (step.seeRole) {
+              const { role, name } = step.seeRole;
+              await page.getByRole(role, { name, exact: true }).waitFor({ state: 'visible', timeout });
+            }
+            if (step.shelves) assert.equal(await page.getByTestId('lane-shelf').count(), step.shelves);
+            if (step.media) {
+              const started = performance.now();
+              await page.waitForFunction(({ state, seconds }) => {
+                const video = document.querySelector('[data-testid="active-clip"] video');
+                if (!video) return false;
+                return state === 'paused' ? video.paused && video.currentTime > 0
+                  : !video.paused && video.readyState >= 2 && video.currentTime >= seconds;
+              }, { state: step.media, seconds: step.seconds ?? 0.05 }, { timeout });
+              if (step.swipe && step.media === 'playing') {
+                console.log(`MEDIA ${step.id} at ${width}px ${colorScheme} in ${Math.round(performance.now() - started)} ms after swipe and screen assertion`);
+              }
+            }
             const fits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
             assert.ok(fits, `Horizontal overflow after ${step.id} at ${width}px`);
             assert.deepEqual(errors, [], `Browser errors after ${step.id}`);
             await page.screenshot({ path: join(path, `${step.id}.png`) });
           }
           console.log(`PASS ${journey.name} at ${width}px ${colorScheme}`);
+        } catch (error) {
+          await page.screenshot({ path: join(path, 'failure.png') }).catch(() => {});
+          console.error(`FAIL ${journey.name} at ${width}px ${colorScheme}`, errors);
+          throw error;
         } finally {
           await context.close();
         }

@@ -1,0 +1,296 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { useEvent, useEventListener } from 'expo';
+import { useVideoPlayer, VideoView } from 'expo-video';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, PanResponder, Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { FREE_EPISODES, PLACEHOLDER_LABEL, type StoryItem, type Series } from './catalog';
+import { FREE_MEDIA } from './preview-media';
+import type { Theme } from './theme';
+
+type IconName = React.ComponentProps<typeof Ionicons>['name'];
+
+export function IconButton({
+  icon, label, theme, onPress, selected, disabled = false, testID,
+}: {
+  icon: IconName; label: string; theme: Theme; onPress: () => void; selected?: boolean; disabled?: boolean; testID?: string;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ selected, disabled }}
+      disabled={disabled}
+      testID={testID}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        width: theme.size.hit, height: theme.size.hit, borderRadius: theme.size.hit / 2,
+        alignItems: 'center', justifyContent: 'center',
+        backgroundColor: pressed ? theme.player.line : theme.player.control, opacity: disabled ? 0.5 : 1,
+      })}
+    >
+      <Ionicons name={icon} size={theme.size.icon} color={selected ? theme.player.accent : theme.player.text} />
+    </Pressable>
+  );
+}
+
+function Clip({
+  item, source, active, shouldPlay, seekTo, captions, theme, onProgress, onPlaying, onEnded,
+}: {
+  item: StoryItem; source: number; active: boolean; shouldPlay: boolean; seekTo: number;
+  captions: boolean; theme: Theme; onProgress: (seconds: number) => void;
+  onPlaying: (playing: boolean) => void; onEnded: () => void;
+}) {
+  const player = useVideoPlayer(source, (instance) => {
+    // Browsers permit automatic playback of muted media.
+    instance.muted = Platform.OS === 'web';
+    instance.timeUpdateEventInterval = 0.25;
+  });
+  const { status } = useEvent(player, 'statusChange', { status: player.status });
+  const { availableSubtitleTracks } = useEvent(player, 'availableSubtitleTracksChange', {
+    availableSubtitleTracks: player.availableSubtitleTracks,
+  });
+  const didSeek = useRef(false);
+  const initialSeek = useRef(seekTo);
+  initialSeek.current = seekTo;
+
+  useEffect(() => {
+    if (!active) {
+      player.pause();
+      return;
+    }
+    if (status !== 'readyToPlay') return;
+    if (!didSeek.current) {
+      const start = initialSeek.current;
+      player.currentTime = start < item.durationSeconds - 1 ? start : 0;
+      didSeek.current = true;
+    }
+    if (!shouldPlay) {
+      player.pause();
+      return;
+    }
+    if (player.currentTime >= item.durationSeconds - 0.1) player.currentTime = 0;
+    player.play();
+  }, [active, item.durationSeconds, player, shouldPlay, status]);
+
+  useEffect(() => {
+    if (availableSubtitleTracks?.length) {
+      player.subtitleTrack = captions ? availableSubtitleTracks[0] : null;
+    }
+  }, [availableSubtitleTracks, captions, player]);
+
+  useEventListener(player, 'timeUpdate', ({ currentTime }) => {
+    if (active && didSeek.current) onProgress(currentTime);
+  });
+  useEventListener(player, 'playingChange', ({ isPlaying }) => {
+    if (active) onPlaying(isPlaying);
+  });
+  useEventListener(player, 'playToEnd', () => {
+    if (active) onEnded();
+  });
+
+  return (
+    <View
+      accessibilityElementsHidden={!active}
+      importantForAccessibility={active ? 'auto' : 'no-hide-descendants'}
+      style={[StyleSheet.absoluteFill, { opacity: active ? 1 : 0, pointerEvents: 'none' }]}
+      testID={active ? 'active-clip' : undefined}
+    >
+      <VideoView
+        player={player}
+        style={{ width: '100%', height: '100%' }}
+        contentFit="cover"
+        surfaceType="textureView"
+        nativeControls={false}
+        playsInline
+      />
+      {active && status === 'error' && (
+        <View style={[StyleSheet.absoluteFill, {
+          alignItems: 'center', justifyContent: 'center', backgroundColor: theme.player.background,
+          padding: theme.spacing.large,
+        }]}>
+          <Text accessibilityRole="alert" style={{ color: theme.player.text, fontSize: theme.type.body }}>
+            This episode couldn’t play.
+          </Text>
+        </View>
+      )}
+    </View>
+  );
+}
+
+type Props = {
+  series: Series;
+  episode: StoryItem;
+  resumeAt: number;
+  active: boolean;
+  saved: boolean;
+  theme: Theme;
+  onRemember: (seconds: number) => void;
+  onEpisode: (number: number) => void;
+  onBrowse: () => void;
+  onSeries: () => void;
+  onEpisodes: () => void;
+  onSave: () => void;
+};
+
+export function EpisodePlayer({
+  series, episode, resumeAt, active, saved, theme, onRemember, onEpisode, onBrowse, onSeries, onEpisodes, onSave,
+}: Props) {
+  const [pausedEpisode, setPausedEpisode] = useState<string | null>(null);
+  const [captions, setCaptions] = useState(true);
+  const [playingEpisode, setPlayingEpisode] = useState<string | null>(null);
+  const [position, setPosition] = useState({ id: episode.id, seconds: resumeAt });
+  const [foreground, setForeground] = useState(true);
+  const [shareStatus, setShareStatus] = useState('');
+  const remembered = useRef({ id: episode.id, seconds: Math.floor(resumeAt) });
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => setForeground(state === 'active'));
+    return () => subscription.remove();
+  }, []);
+
+  const previous = episode.number > 1 ? episode.number - 1 : null;
+  const next = episode.number < series.episodes.length ? episode.number + 1 : null;
+  const navigation = useRef({ previous, next, onEpisode });
+  navigation.current = { previous, next, onEpisode };
+  const swipe = useMemo(() => PanResponder.create({
+    onMoveShouldSetPanResponder: (_, { dy, dx }) => Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx),
+    onPanResponderRelease: (_, { dy }) => {
+      const { previous, next, onEpisode } = navigation.current;
+      if (dy < -38 && next) onEpisode(next);
+      if (dy > 38 && previous) onEpisode(previous);
+    },
+  }), []);
+
+  const ready = active && foreground;
+  const wantsPlay = ready && pausedEpisode !== episode.id;
+  const playing = wantsPlay && playingEpisode === episode.id;
+  const elapsed = position.id === episode.id ? position.seconds : resumeAt;
+
+  function saveTime(seconds: number) {
+    const withinClip = Math.max(0, Math.min(episode.durationSeconds, seconds));
+    if (!Number.isFinite(withinClip)) return;
+    setPosition({ id: episode.id, seconds: withinClip });
+    const whole = Math.floor(withinClip);
+    if (remembered.current.id === episode.id && remembered.current.seconds === whole) return;
+    remembered.current = { id: episode.id, seconds: whole };
+    onRemember(whole);
+  }
+
+  async function shareEpisode() {
+    const message = `${series.title} · Episode ${episode.number}\n${series.hook}`;
+    try {
+      if (Platform.OS !== 'web') {
+        await Share.share({ message });
+      } else if (navigator.share) {
+        await navigator.share({ text: message });
+      } else {
+        await navigator.clipboard.writeText(message);
+        setShareStatus('Episode details copied');
+      }
+    } catch (error) {
+      if (!(error instanceof Error && error.name === 'AbortError')) setShareStatus('Couldn’t share this episode.');
+    }
+  }
+
+  const playerText = { color: theme.player.text, fontSize: theme.type.caption };
+  const queued = series.episodes.slice(Math.max(0, episode.number - 2), episode.number + 1);
+
+  return (
+    <View style={{ flex: 1, backgroundColor: theme.player.background }} testID="episode-player">
+      {queued.map((item) => {
+        const source = FREE_MEDIA[item.id];
+        return source === undefined ? null : (
+          <Clip key={item.id} item={item} source={source} active={item.id === episode.id}
+            shouldPlay={wantsPlay} seekTo={item.id === episode.id ? resumeAt : 0} captions={captions}
+            theme={theme} onProgress={saveTime}
+            onPlaying={(value) => setPlayingEpisode(value ? item.id : null)}
+            onEnded={() => {
+              setPlayingEpisode(null);
+              setPausedEpisode(item.id);
+              saveTime(item.durationSeconds);
+            }}
+          />
+        );
+      })}
+      <View
+        {...swipe.panHandlers}
+        style={[StyleSheet.absoluteFill, Platform.OS === 'web' ? ({ touchAction: 'none' } as object) : null]}
+        testID="swipe-surface"
+      >
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          accessibilityRole="button"
+          accessibilityLabel={playing ? 'Pause episode' : 'Play episode'}
+          onPress={() => {
+            setPausedEpisode(playing ? episode.id : null);
+          }}
+          testID="playback-toggle"
+        />
+      </View>
+
+      <View style={[styles.row, { padding: theme.spacing.medium, gap: theme.spacing.small }]}>
+        <Pressable onPress={onBrowse} accessibilityRole="button" testID="browse-series"
+          style={({ pressed }) => [styles.row, {
+            minHeight: theme.size.hit, paddingHorizontal: theme.spacing.medium,
+            gap: theme.spacing.small, borderRadius: theme.size.hit / 2,
+            backgroundColor: pressed ? theme.player.line : theme.player.control,
+          }]}>
+          <Ionicons name="layers-outline" size={theme.size.icon} color={theme.player.text} />
+          <Text style={playerText}>Browse series</Text>
+        </Pressable>
+        <IconButton icon="list-outline" label="Episodes" theme={theme} onPress={onEpisodes} testID="open-episodes" />
+      </View>
+
+      <View style={{ flex: 1, pointerEvents: 'none', justifyContent: 'center', alignItems: 'center' }}>
+        {ready && pausedEpisode === episode.id && (
+          <View style={{
+            marginTop: theme.spacing.section * 3, backgroundColor: theme.player.control,
+            borderRadius: theme.size.hit, padding: theme.spacing.small,
+          }}>
+            <Ionicons name="play" color={theme.player.text} size={theme.size.icon} />
+          </View>
+        )}
+      </View>
+
+      <View style={{ backgroundColor: theme.player.chrome, padding: theme.spacing.medium, gap: theme.spacing.small }}>
+        <View style={[styles.row, { gap: theme.spacing.small }]}>
+          <Text style={{
+            color: theme.player.accent, fontSize: theme.type.label, fontWeight: theme.weight.bold,
+          }} testID="episode-count">Episode {episode.number} of {series.episodes.length}</Text>
+          <View style={[styles.row, { gap: theme.spacing.small }]}>
+            <IconButton icon={saved ? 'heart' : 'heart-outline'} label={saved ? 'Remove saved series' : 'Save series'}
+              theme={theme} onPress={onSave} selected={saved} testID="save-series" />
+            <IconButton icon="share-outline" label="Share episode" theme={theme} onPress={() => void shareEpisode()} />
+          </View>
+        </View>
+        <Pressable onPress={onSeries} accessibilityRole="button" testID="open-series"
+          style={({ pressed }) => ({ opacity: pressed ? 0.72 : 1 })}>
+          <Text style={{ color: theme.player.text, fontSize: theme.type.heading, fontWeight: theme.weight.bold }}>
+            {series.title}
+          </Text>
+        </Pressable>
+        <Text style={[playerText, { color: theme.player.muted }]}>{episode.title}</Text>
+        <Text style={[playerText, { color: theme.player.muted, fontSize: theme.type.label }]}>{PLACEHOLDER_LABEL}</Text>
+        {!!shareStatus && <Text accessibilityLiveRegion="polite" style={playerText}>{shareStatus}</Text>}
+        <View style={{
+          backgroundColor: theme.player.line, height: theme.size.progress, marginTop: theme.spacing.tiny,
+        }} accessibilityRole="progressbar" accessibilityLabel="Episode progress"
+          accessibilityValue={{ min: 0, max: episode.durationSeconds, now: Math.floor(elapsed) }}>
+          <View style={{ width: `${elapsed / episode.durationSeconds * 100}%`, height: '100%', backgroundColor: theme.player.accent }} />
+        </View>
+        <View style={styles.row}>
+          <IconButton icon="chevron-down" label="Previous episode" theme={theme} testID="previous-episode" disabled={!previous}
+            onPress={() => previous && onEpisode(previous)} />
+          <IconButton icon="text-outline" label={captions ? 'Turn subtitles off' : 'Turn subtitles on'} theme={theme}
+            onPress={() => setCaptions(!captions)} selected={captions} />
+          <IconButton icon={next && next > FREE_EPISODES ? 'lock-closed-outline' : 'chevron-up'}
+            label="Next episode" theme={theme} testID="next-episode" disabled={!next} onPress={() => next && onEpisode(next)} />
+        </View>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+});

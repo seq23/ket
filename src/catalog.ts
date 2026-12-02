@@ -279,3 +279,5 @@ export const LANE_SHELVES = LANES.map((lane) => ({
   lane,
   series: SERIES.filter((series) => series.lane === lane),
 })).filter(({ series }) => series.length > 0);
+
+export type Series = (typeof SERIES)[number];

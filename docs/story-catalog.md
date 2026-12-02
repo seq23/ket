@@ -7,3 +7,7 @@ Episodes 1–5 introduce the leads, their goals and what's at stake, then raise 
 Keep African diaspora leads at the centre. Trending headlines can inspire stories in every lane. Use fictional people, organizations and news events. Faith stories can explore fictional megachurches.
 
 Write two synopsis lines per episode and ending in `src/catalog.ts`. The catalog gives each item a stable media path and slots for English, Portuguese, French, Spanish and Simplified Chinese captions. Keep Luanda to Salvador voiced in Portuguese and First Lady in French.
+
+## Placeholder media
+
+Run `node --import tsx scripts/generate-placeholders.mjs` with FFmpeg built with `drawtext` and `libx264`. Set `KET_FFMPEG` and `KET_PLACEHOLDER_FONT` if the binary or font lives elsewhere. The script writes one labelled 9:16 MP4 per catalog item to `assets/placeholder-media/` and wires the six free episodes per series into the app bundle. Keep episodes 7 onward and endings behind the server media endpoint when that delivery path is added.
