@@ -15,6 +15,7 @@
         { "id": "placeholder", "see": "Placeholder — episode not filmed yet" },
         { "id": "swipe-to-two", "swipe": "up", "see": "Episode 2 of 20", "media": "playing" },
         { "id": "pause", "tapId": "playback-toggle", "see": "The Old Promise", "media": "paused" },
+        { "id": "resume", "tapId": "playback-toggle", "see": "The Old Promise", "media": "playing" },
         { "id": "swipe-back", "swipe": "down", "see": "Episode 1 of 20", "media": "playing" },
         { "id": "open-episodes", "tapId": "open-episodes", "see": "Episodes", "seeId": "episode-6" },
         { "id": "open-six", "tapId": "episode-6", "see": "Episode 6 of 20", "media": "playing", "seconds": 2 },

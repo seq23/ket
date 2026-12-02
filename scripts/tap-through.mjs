@@ -50,6 +50,7 @@ try {
         });
         const errors = [];
         const page = await context.newPage();
+        let stepId;
         try {
           if (journey.steps.some((step) => step.clipboard)) {
             await page.addInitScript(() => Object.defineProperty(navigator, 'share', { value: undefined }));
@@ -66,6 +67,7 @@ try {
           const response = await page.goto(new URL(journey.start, origin).href);
           assert.ok(response?.ok(), `Failed to load ${journey.start}`);
           for (const step of journey.steps) {
+            stepId = step.id;
             const started = performance.now();
             if (step.clipboardDenied) await page.evaluate(() => {
               Object.defineProperty(navigator.clipboard, 'writeText', {
@@ -114,7 +116,7 @@ try {
           console.log(`PASS ${journey.name} at ${width}px ${colorScheme}`);
         } catch (error) {
           await page.screenshot({ path: join(path, 'failure.png') }).catch(() => {});
-          console.error(`FAIL ${journey.name} at ${width}px ${colorScheme}`, errors);
+          console.error(`FAIL ${journey.name}/${stepId ?? 'load'} at ${width}px ${colorScheme}`, errors);
           throw error;
         } finally {
           await context.close();

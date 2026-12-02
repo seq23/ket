@@ -55,11 +55,11 @@ export function IconButton({
 }
 
 function Clip({
-  item, source, active, shouldPlay, seekTo, captions, theme, onProgress, onPlaying, onEnded,
+  item, source, active, shouldPlay, seekTo, captions, theme, onProgress, onEnded,
 }: {
   item: StoryItem; source: VideoSource; active: boolean; shouldPlay: boolean; seekTo: number;
   captions: boolean; theme: Theme; onProgress: (seconds: number) => void;
-  onPlaying: (playing: boolean) => void; onEnded: () => void;
+  onEnded: () => void;
 }) {
   const { locale, t } = useLanguage();
   const player = useVideoPlayer(source, (instance) => {
@@ -103,9 +103,6 @@ function Clip({
 
   useEventListener(player, 'timeUpdate', ({ currentTime }) => {
     if (active && didSeek.current) onProgress(currentTime);
-  });
-  useEventListener(player, 'playingChange', ({ isPlaying }) => {
-    if (active) onPlaying(isPlaying);
   });
   useEventListener(player, 'playToEnd', () => {
     if (active) onEnded();
@@ -164,7 +161,6 @@ export function EpisodePlayer({
   const { locale, t } = useLanguage();
   const [pausedEpisode, setPausedEpisode] = useState<string | null>(null);
   const [captions, setCaptions] = useState(true);
-  const [playingEpisode, setPlayingEpisode] = useState<string | null>(null);
   const [position, setPosition] = useState({ id: episode.id, seconds: resumeAt });
   const [foreground, setForeground] = useState(true);
   const [shareStatus, setShareStatus] = useState<StringKey | null>(null);
@@ -191,7 +187,6 @@ export function EpisodePlayer({
 
   const ready = active && foreground;
   const wantsPlay = ready && pausedEpisode !== episode.id;
-  const playing = wantsPlay && playingEpisode === episode.id;
   const elapsed = position.id === episode.id ? position.seconds : resumeAt;
 
   function saveTime(seconds: number) {
@@ -225,9 +220,7 @@ export function EpisodePlayer({
           <Clip key={item.id} item={item} source={source} active={item.id === episode.id}
             shouldPlay={wantsPlay} seekTo={item.id === episode.id ? resumeAt : 0} captions={captions}
             theme={theme} onProgress={saveTime}
-            onPlaying={(value) => setPlayingEpisode(value ? item.id : null)}
             onEnded={() => {
-              setPlayingEpisode(null);
               setPausedEpisode(item.id);
               saveTime(item.durationSeconds);
               if (item.number === series.episodes.length) onFinale();
@@ -243,9 +236,9 @@ export function EpisodePlayer({
         <Pressable
           style={StyleSheet.absoluteFill}
           accessibilityRole="button"
-          accessibilityLabel={t(playing ? 'pauseEpisode' : 'playEpisode')}
+          accessibilityLabel={t(wantsPlay ? 'pauseEpisode' : 'playEpisode')}
           onPress={() => {
-            setPausedEpisode(playing ? episode.id : null);
+            setPausedEpisode((paused) => paused === episode.id ? null : episode.id);
           }}
           testID="playback-toggle"
         />
@@ -333,7 +326,7 @@ export function EndingPlayer({ series, item, source, theme, onClose }: {
       <SafeAreaView style={{ flex: 1, alignItems: 'center', backgroundColor: theme.player.background }} accessibilityViewIsModal>
         <View style={{ flex: 1, width: '100%', maxWidth: theme.size.maxWidth, justifyContent: 'space-between' }} testID="ending-player">
           <Clip item={item} source={source} active={!showShareCard} shouldPlay={playing && !showShareCard} seekTo={0} captions theme={theme}
-            onProgress={() => {}} onPlaying={() => {}} onEnded={() => setPlaying(false)} />
+            onProgress={() => {}} onEnded={() => setPlaying(false)} />
           {showShareCard ? <EndingShareCard series={series} ending={item.number} theme={theme} onClose={close} /> : (
             <>
               <View style={{ alignItems: 'flex-end', padding: theme.spacing.medium }}>
