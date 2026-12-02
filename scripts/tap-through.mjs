@@ -53,6 +53,17 @@ try {
         const page = await context.newPage();
         let stepId;
         try {
+          await page.addInitScript(() => {
+            const recentInput = [];
+            for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'touchstart', 'touchend', 'touchcancel', 'click']) {
+              document.addEventListener(type, (event) => {
+                const target = event.target.closest?.('[data-testid], button, [role="button"]');
+                recentInput.push(`${event.type} ${target?.getAttribute('data-testid') ?? target?.getAttribute('aria-label') ?? event.target.tagName}`);
+                if (recentInput.length > 16) recentInput.shift();
+              }, true);
+            }
+            window.recentReviewInput = recentInput;
+          });
           if (journey.steps.some((step) => step.clipboard)) {
             await page.addInitScript(() => Object.defineProperty(navigator, 'share', { value: undefined }));
           }
@@ -113,13 +124,15 @@ try {
             const fits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
             assert.ok(fits, `Horizontal overflow after ${step.id} at ${width}px`);
             assert.deepEqual(errors, [], `Browser errors after ${step.id}`);
-            await page.screenshot({ path: join(path, `${step.id}.png`) });
+            await page.screenshot({ path: join(path, `${step.id}.png`), animations: 'disabled' });
           }
           console.log(`PASS ${journey.name} at ${width}px ${colorScheme}`);
         } catch (error) {
-          await page.screenshot({ path: join(path, 'failure.png') }).catch(() => {});
+          await page.screenshot({ path: join(path, 'failure.png'), animations: 'disabled' }).catch(() => {});
           const location = `${journey.name}/${stepId ?? 'load'} at ${width}px ${colorScheme}`;
           console.error(`FAIL ${location}`, errors, error.message);
+          const input = await page.evaluate(() => window.recentReviewInput).catch(() => null);
+          if (input?.length) console.error(`Recent input: ${input.join(' | ')}`);
           failures.push(location);
         } finally {
           await context.close();
