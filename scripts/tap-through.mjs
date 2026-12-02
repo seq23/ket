@@ -66,6 +66,10 @@ try {
             const started = performance.now();
             if (step.tap) await page.getByText(step.tap, { exact: true }).tap({ timeout });
             if (step.tapId) await page.getByTestId(step.tapId).tap({ timeout });
+            if (step.tapRole) {
+              const { role, name } = step.tapRole;
+              await page.getByRole(role, { name, exact: true }).tap({ timeout });
+            }
             if (step.reload) await page.reload();
             if (step.swipe) await swipe(page, context, step.swipe);
 
@@ -73,6 +77,7 @@ try {
             assert.ok(expected || step.seeId || step.seeRole, `Step ${step.id} must assert what appears on screen`);
             if (expected) await page.getByText(expected, { exact: true }).waitFor({ state: 'visible', timeout });
             if (step.seeId) await page.getByTestId(step.seeId).waitFor({ state: 'visible', timeout });
+            if (step.disabledId) assert.ok(await page.getByTestId(step.disabledId).isDisabled(), `Expected disabled control after ${step.id}`);
             if (step.seeRole) {
               const { role, name } = step.seeRole;
               await page.getByRole(role, { name, exact: true }).waitFor({ state: 'visible', timeout });

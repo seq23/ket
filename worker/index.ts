@@ -1,9 +1,10 @@
-import { ENDING_PRODUCTS, ENDING_PURCHASE_LIMIT, ownsEnding, type Access } from '../src/billing/products';
+import { ENDING_PRODUCTS, ENDING_PURCHASE_LIMIT, PROTECTED_EPISODES, hasPlan, isPlan, ownsEnding, type Access } from '../src/billing/products';
 import { verifiedAccess } from './entitlements';
 
 type Env = Cloudflare.Env;
 const endingById = new Map(ENDING_PRODUCTS.map((product) => [product.item.id, product]));
-const endingByPath = new Map(ENDING_PRODUCTS.map((product) => [product.item.mediaPath, product.item.id]));
+const episodeById = new Map(PROTECTED_EPISODES.map((item) => [item.id, item]));
+const mediaPaths = new Set([...ENDING_PRODUCTS.map(({ item }) => item.mediaPath), ...PROTECTED_EPISODES.map(({ mediaPath }) => mediaPath)]);
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const validSignature = /^[a-f0-9]{64}$/;
 const mediaLifetime = 120_000;
@@ -69,7 +70,7 @@ export async function handleRequest(request: Request, env: Env, providerFetch = 
     if (!env.KET_ACCESS_SECRET || env.KET_ACCESS_SECRET.length < 32 || !env.REVENUECAT_API_KEY) return failed(503, 'unavailable');
     const url = new URL(request.url);
     const key = await signingKey(env.KET_ACCESS_SECRET);
-    if (endingByPath.has(url.pathname) && ['GET', 'HEAD'].includes(request.method)) {
+    if (mediaPaths.has(url.pathname) && ['GET', 'HEAD'].includes(request.method)) {
       return await serveMedia(request, url, key, env);
     }
     const api = ['/v1/customer', '/v1/access', '/v1/reserve', '/v1/cancel', '/v1/media'];
@@ -78,7 +79,14 @@ export async function handleRequest(request: Request, env: Env, providerFetch = 
     const credential = auth.startsWith('Bearer ') ? auth.slice(7) : '';
     if (!uuid.test(credential)) return failed(401, 'unauthorized');
     const appUserId = `ket_${await sign(key, `customer:${credential}`)}`;
-    const lookup = () => verifiedAccess(appUserId, env.REVENUECAT_API_KEY, Date.now(), providerFetch);
+    const lookup = async () => {
+      const access = await verifiedAccess(appUserId, env.REVENUECAT_API_KEY, Date.now(), providerFetch);
+      if (access.plan) {
+        await env.PURCHASES.prepare('DELETE FROM pending_checkout WHERE customer = ? AND ending = ?')
+          .bind(appUserId, access.plan.kind).run();
+      }
+      return access;
+    };
     if (request.method === 'GET') {
       if (url.pathname === '/v1/customer') return json({ appUserId });
       if (url.pathname === '/v1/access') return json(await lookup());
@@ -88,46 +96,63 @@ export async function handleRequest(request: Request, env: Env, providerFetch = 
       return failed(405, 'method_not_allowed');
     }
     const body: unknown = await request.json().catch(() => null);
-    if (!body || typeof body !== 'object' || !('ending' in body) || typeof body.ending !== 'string') {
-      return failed(400, 'invalid_ending');
-    }
-    const entry = endingById.get(body.ending);
-    if (!entry) return failed(404, 'not_found');
-    const ending = entry.item.id;
+    if (!body || typeof body !== 'object') return failed(400, 'invalid_item');
+    const ending = 'ending' in body && typeof body.ending === 'string' ? endingById.get(body.ending)?.item : undefined;
+    const episode = 'episode' in body && typeof body.episode === 'string' ? episodeById.get(body.episode) : undefined;
+    const plan = 'plan' in body && typeof body.plan === 'string' && isPlan(body.plan) ? body.plan : undefined;
+    const checkout = plan ?? ending?.id;
 
     if (url.pathname === '/v1/cancel') {
+      if (!checkout) return failed(404, 'not_found');
       if (!('reservation' in body) || typeof body.reservation !== 'string' || !uuid.test(body.reservation)) {
         return failed(400, 'invalid_reservation');
       }
       await env.PURCHASES.prepare('DELETE FROM pending_checkout WHERE customer = ? AND ending = ? AND reservation = ?')
-        .bind(appUserId, ending, body.reservation).run();
+        .bind(appUserId, checkout, body.reservation).run();
       return json({ cancelled: true });
     }
 
     const access = await lookup();
     if (url.pathname === '/v1/media') {
-      if (!ownsEnding(access, ending)) return failed(403, 'locked');
+      const item = episode ?? ending;
+      if (!item) return failed(404, 'not_found');
+      if (!(episode ? hasPlan(access) : ownsEnding(access, item.id))) return failed(403, 'locked');
       const expires = Date.now() + mediaLifetime;
-      const media = new URL(entry.item.mediaPath, url.origin);
+      const media = new URL(item.mediaPath, url.origin);
       media.searchParams.set('expires', String(expires));
       media.searchParams.set('grant', await sign(key, `media:${media.pathname}:${expires}`));
       return json({ url: media.toString() });
     }
 
-    if (!canBuy(access, ending)) return failed(409, 'ineligible');
+    if (!checkout) return failed(404, 'not_found');
+    const eligible = (current: Access) => plan
+      ? !hasPlan(current) && 'credit' in body && body.credit === (plan === 'monthly' && current.creditEligible)
+      : canBuy(current, checkout);
+    if (!eligible(access)) return failed(409, 'ineligible');
     const previous = await pending(env.PURCHASES, appUserId);
     if (previous && access.endings.includes(previous.ending)) {
       await env.PURCHASES.prepare('DELETE FROM pending_checkout WHERE customer = ? AND reservation = ?')
         .bind(appUserId, previous.reservation).run();
     }
-    await env.PURCHASES.prepare('INSERT OR IGNORE INTO pending_checkout (customer, ending, reservation) VALUES (?, ?, ?)')
-      .bind(appUserId, ending, crypto.randomUUID()).run();
+    const reservation = crypto.randomUUID();
+    const inserted = await env.PURCHASES.prepare('INSERT OR IGNORE INTO pending_checkout (customer, ending, reservation) VALUES (?, ?, ?) RETURNING reservation')
+      .bind(appUserId, checkout, reservation).first<{ reservation: string }>();
     const result = await pending(env.PURCHASES, appUserId);
-    if (!result || result.ending !== ending) return failed(409, 'pending_purchase');
-    // Recheck after claiming the row. A different checkout may have completed since the first lookup.
-    const latest = await lookup();
-    if (!canBuy(latest, ending)) return failed(409, 'ineligible');
-    return json({ reservation: result.reservation });
+    if (!result || result.ending !== checkout || (plan && result.reservation !== inserted?.reservation)) {
+      return failed(409, 'pending_purchase');
+    }
+    // Recheck after claiming the row. A different checkout may have completed during the first lookup.
+    let admitted = false;
+    try {
+      if (!eligible(await lookup())) return failed(409, 'ineligible');
+      admitted = true;
+      return json({ reservation: result.reservation });
+    } finally {
+      if (inserted && !admitted) {
+        await env.PURCHASES.prepare('DELETE FROM pending_checkout WHERE customer = ? AND reservation = ?')
+          .bind(appUserId, inserted.reservation).run();
+      }
+    }
   } catch {
     return failed(503, 'unavailable');
   }

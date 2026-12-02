@@ -1,6 +1,4 @@
-import { ENDING_PRODUCTS, ENDING_PURCHASE_LIMIT, type Access } from '../src/billing/products';
-
-export const PLAN_ENTITLEMENT = 'ket_plan';
+import { ENDING_PRODUCTS, ENDING_PURCHASE_LIMIT, PLAN_ENTITLEMENT, planFromProduct, type Access } from '../src/billing/products';
 
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid purchase status');
@@ -34,8 +32,19 @@ export async function verifiedAccess(appUserId: string, apiKey: string, now: num
   }).sort((left, right) => left.date - right.date || left.id.localeCompare(right.id))
     .slice(0, ENDING_PURCHASE_LIMIT).map(({ id }) => id);
 
-  const plan = entitlements[PLAN_ENTITLEMENT] === undefined ? null : record(entitlements[PLAN_ENTITLEMENT]);
-  const expires = typeof plan?.expires_date === 'string' ? plan.expires_date : null;
-  const product = typeof plan?.product_identifier === 'string' ? subscriptions[plan.product_identifier] : null;
-  return { endings, planExpiresAt: expires && Date.parse(expires) > now && product && sandboxPurchase(record(product)) ? expires : null };
+  const entitlement = entitlements[PLAN_ENTITLEMENT] === undefined ? null : record(entitlements[PLAN_ENTITLEMENT]);
+  const identifier = entitlement?.product_identifier;
+  const kind = planFromProduct(identifier);
+  const receipt = typeof identifier === 'string' && subscriptions[identifier] ? record(subscriptions[identifier]) : null;
+  const expiry = Math.min(Date.parse(String(entitlement?.expires_date)), Date.parse(String(receipt?.expires_date)));
+  let plan: Access['plan'] = null;
+  if (kind && receipt && sandboxPurchase(receipt) && expiry > now) {
+    const expiresAt = new Date(expiry).toISOString();
+    const renewsAt = receipt.unsubscribe_detected_at || receipt.billing_issues_detected_at || receipt.auto_resume_date
+      ? null : expiresAt;
+    plan = { kind, expiresAt, renewsAt };
+  }
+  const usedMonthly = Object.entries(subscriptions).some(([id, purchase]) =>
+    planFromProduct(id) === 'monthly' && sandboxPurchase(record(purchase)));
+  return { endings, plan, creditEligible: endings.length >= ENDING_PURCHASE_LIMIT && !usedMonthly };
 }

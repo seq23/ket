@@ -5,8 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { getPlatformProxy } from 'wrangler';
-import { ENDING_PRODUCTS, ENDING_PURCHASE_LIMIT, freeAccess } from '../src/billing/products';
-import { buyEnding } from '../src/billing/purchase';
+import { ENDING_PRODUCTS, ENDING_PURCHASE_LIMIT, PLAN_ENTITLEMENT, PLANS, PROTECTED_EPISODES, freeAccess, type Access } from '../src/billing/products';
+import { buyEnding, buyPlan, type PlanQuote } from '../src/billing/purchase';
+import { reminderDate } from '../src/billing/reminders';
 import { handleRequest } from '../worker';
 
 const fixtures = [ENDING_PRODUCTS[0], ENDING_PRODUCTS[3], ENDING_PRODUCTS[6], ENDING_PRODUCTS[9]];
@@ -25,6 +26,8 @@ before(async () => {
   await proxy.env.PURCHASES.prepare(migration).run();
   const objectName = `${first.item.id}.mp4`;
   await proxy.env.MEDIA.put(objectName, await readFile(`assets/placeholder-media/${objectName}`));
+  const protectedName = `${PROTECTED_EPISODES[0].id}.mp4`;
+  await proxy.env.MEDIA.put(protectedName, await readFile(`assets/placeholder-media/${protectedName}`));
 });
 
 after(async () => {
@@ -36,10 +39,12 @@ function fixture() {
   const token = crypto.randomUUID();
   let storeAvailable = true;
   const receipts: Record<string, object[]> = {};
+  const subscriptions: Record<string, object> = {};
+  const entitlements: Record<string, object> = {};
   const provider: typeof fetch = async (input) => {
     assert.match(String(input), /^https:\/\/api\.revenuecat\.com\/v1\/subscribers\/ket_[a-f0-9]{64}$/);
     if (!storeAvailable) throw new Error('provider timed out');
-    return Response.json({ subscriber: { non_subscriptions: receipts, subscriptions: {}, entitlements: {} } });
+    return Response.json({ subscriber: { non_subscriptions: receipts, subscriptions, entitlements } });
   };
   const env: Environment = { ...proxy.env, KET_ACCESS_SECRET: 'in-memory-fixture-signing-key-only', REVENUECAT_API_KEY: 'fixture' };
   const send = (path: string, body?: object, credential: string = token, headers?: Record<string, string>) => handleRequest(new Request(new URL(path, origin), {
@@ -49,7 +54,13 @@ function fixture() {
   const pay = (product: typeof first, isSandbox = true) => {
     receipts[product.productId] = [{ is_sandbox: isSandbox, store: 'app_store', purchase_date: '2026-11-29T20:30:00Z' }];
   };
-  return { send, pay, outage: () => { storeAvailable = false; } };
+  const subscribe = (overrides: object = {}, product = PLANS.monthly.id) => {
+    const expires = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString();
+    subscriptions[product] = { expires_date: expires, is_sandbox: true, store: 'app_store', ...overrides };
+    entitlements[PLAN_ENTITLEMENT] = { expires_date: expires, product_identifier: product };
+    return expires;
+  };
+  return { send, pay, subscribe, outage: () => { storeAvailable = false; } };
 }
 
 const requestEnding = (product: typeof first) => ({ ending: product.item.id });
@@ -142,4 +153,78 @@ test('refuses the preview switch for native exports and release profiles', () =>
   assert.equal(native.status, 1);
   assert.match(native.stderr, /restricted to the local review web export/);
   assert.equal(invoke('web', common).status, 0);
+});
+
+test('protected plan media requires matching active sandbox subscription and keeps cancelled access through expiry', async () => {
+  const { send, subscribe, outage } = fixture();
+  const episode = PROTECTED_EPISODES[0];
+  const demand = { episode: episode.id, plan: 'monthly', active: true };
+  assert.equal((await send('/v1/media', demand)).status, 403);
+  subscribe({ is_sandbox: false });
+  assert.equal((await send('/v1/media', demand)).status, 403);
+  subscribe({ expires_date: new Date(Date.now() - 60_000).toISOString() });
+  assert.equal((await send('/v1/media', demand)).status, 403);
+  const expires = subscribe();
+  const access = await (await send('/v1/access')).json<Access>();
+  assert.deepEqual(access.plan, { kind: 'monthly', expiresAt: expires, renewsAt: expires });
+  const grant = await send('/v1/media', demand);
+  assert.equal(grant.status, 200);
+  const { url } = await grant.json<{ url: string }>();
+  assert.equal((await send(url, undefined, '', { Range: 'bytes=0-63' })).status, 206);
+  assert.equal((await send('/v1/media', requestEnding(fourth))).status, 200);
+  const cancelled = subscribe({ unsubscribe_detected_at: new Date().toISOString() });
+  assert.deepEqual((await (await send('/v1/access')).json<Access>()).plan,
+    { kind: 'monthly', expiresAt: cancelled, renewsAt: null });
+  outage();
+  assert.equal((await send('/v1/media', demand)).status, 503);
+});
+
+test('credit uses verified ending history and only one subscription checkout can open', async () => {
+  const { send, pay, subscribe } = fixture();
+  const credit = { plan: 'monthly', credit: true, count: 3 };
+  assert.equal((await send('/v1/reserve', credit)).status, 409);
+  for (const ending of fixtures.slice(0, ENDING_PURCHASE_LIMIT)) pay(ending);
+  assert.equal((await send('/v1/reserve', { ...credit, credit: false })).status, 409);
+  const concurrent = await Promise.all([send('/v1/reserve', credit), send('/v1/reserve', credit),
+    send('/v1/reserve', { plan: 'yearly', credit: false })]);
+  assert.deepEqual(concurrent.map(({ status }) => status).sort(), [200, 409, 409]);
+  const { reservation } = await concurrent.find(({ ok }) => ok)!.json<{ reservation: string }>();
+  const admittedPlan = concurrent[2].ok ? 'yearly' : 'monthly';
+  assert.equal((await send('/v1/reserve', credit)).status, 409);
+  await send('/v1/cancel', { plan: admittedPlan, reservation });
+  assert.equal((await send('/v1/reserve', credit)).status, 200);
+  subscribe();
+  const verified = await (await send('/v1/access')).json<Access>();
+  assert.equal(verified.creditEligible, false);
+  assert.equal((await send('/v1/reserve', { plan: 'yearly', credit: false })).status, 409);
+});
+
+test('a changed or unavailable plan quote never opens the store and pending purchases never activate access', async () => {
+  const quote: PlanQuote = { plan: 'monthly', price: '$1.99', renewalPrice: '$4.99', credit: true };
+  let storeCalls = 0;
+  let cancellation = '';
+  const checkout = {
+    reserve: async () => ({ reservation: 'one' }),
+    order: async () => { storeCalls++; return 'submitted' as const; },
+    cancel: async (key: string) => { cancellation = key; },
+    access: async () => freeAccess,
+  };
+  assert.throws(() => buyPlan(quote, { ...quote, renewalPrice: '$5.99' }, checkout), /PRICE_CHANGED/);
+  await assert.rejects(buyPlan(quote, quote, { ...checkout, reserve: async () => { throw new Error('offline'); } }), /offline/);
+  assert.equal(storeCalls, 0);
+  assert.equal((await buyPlan(quote, quote, checkout)).outcome, 'checking');
+  assert.equal(storeCalls, 1);
+  assert.deepEqual(await buyPlan(quote, quote, { ...checkout, order: async () => 'cancelled' }), { outcome: 'cancelled' });
+  assert.equal(cancellation, 'one');
+});
+
+test('schedules a reminder from verified expiry and omits cancelled or expired renewals', () => {
+  const now = Date.parse('2026-12-02T18:00:00Z');
+  const expiresAt = '2026-12-04T18:00:00.000Z';
+  const active: Access = { ...freeAccess, plan: { kind: 'monthly', expiresAt, renewsAt: expiresAt } };
+  assert.equal(reminderDate(active, now)?.toISOString(), '2026-12-03T18:00:00.000Z');
+  const late = Date.parse('2026-12-04T17:00:00Z');
+  assert.equal(reminderDate(active, late)?.getTime(), late);
+  assert.equal(reminderDate(active, Date.parse(expiresAt)), null);
+  assert.equal(reminderDate({ ...active, plan: { ...active.plan!, renewsAt: null } }, now), null);
 });

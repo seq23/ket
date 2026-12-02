@@ -1,5 +1,10 @@
 {
   "app": "KET",
+  "nativeOnly": {
+    "storeCheckoutAndRestore": "The web review uses a browser-local adapter. Sandbox provider verification is tested separately.",
+    "subscriptionManagement": "The web review turns off simulated renewal. Device store settings require a native sandbox account.",
+    "renewalReminder": "The web review cannot schedule a device notification. The reminder date is based on the verified upcoming expiry."
+  },
   "journeys": [
     {
       "name": "free-episodes",
@@ -36,6 +41,48 @@
         { "id": "finale", "tap": "Preview finale", "see": "Choose an ending", "seeId": "ending-3" },
         { "id": "confirmation", "tapId": "choose-ending-2", "see": "One-time charge of $0.99 for this ending." },
         { "id": "ending-playback", "tap": "Confirm $0.99", "seeId": "ending-player", "media": "playing" }
+      ]
+    },
+    {
+      "name": "monthly-credit-and-restore",
+      "start": "/",
+      "steps": [
+        { "id": "series", "tapId": "open-series", "see": "Episodes" },
+        { "id": "finale", "tap": "Preview finale", "see": "Choose an ending" },
+        { "id": "quote-one", "tapId": "choose-ending-1", "see": "Confirm purchase" },
+        { "id": "buy-one", "tap": "Confirm $0.99", "seeId": "ending-player", "media": "playing" },
+        { "id": "back-one", "tapRole": { "role": "button", "name": "Close ending" }, "see": "Choose an ending" },
+        { "id": "quote-two", "tapId": "choose-ending-2", "see": "Confirm purchase" },
+        { "id": "buy-two", "tap": "Confirm $0.99", "seeId": "ending-player", "media": "playing" },
+        { "id": "back-two", "tapRole": { "role": "button", "name": "Close ending" }, "see": "Choose an ending" },
+        { "id": "quote-three", "tapId": "choose-ending-3", "see": "Confirm purchase" },
+        { "id": "buy-three", "tap": "Confirm $0.99", "seeId": "ending-player", "media": "playing" },
+        { "id": "back-three", "tapRole": { "role": "button", "name": "Close ending" }, "see": "View plans" },
+        { "id": "close-finale", "tapRole": { "role": "button", "name": "Close" }, "see": "Preview finale" },
+        { "id": "browse", "tapRole": { "role": "button", "name": "Back" }, "see": "Browse series" },
+        { "id": "other-series", "tapId": "series-heir-from-accra", "see": "Preview finale" },
+        { "id": "fourth-blocked", "tap": "Preview finale", "see": "View plans", "disabledId": "choose-ending-1" },
+        { "id": "credit", "tap": "View plans", "see": "You’ve spent $3. Your first month is $1.99." },
+        { "id": "monthly-reminder", "tapId": "plan-monthly", "see": "Renews at $4.99 every month until you cancel." },
+        { "id": "subscribe", "tap": "Subscribe · $1.99", "see": "Plan active" },
+        { "id": "endings-unlocked", "tap": "Continue", "see": "Choose an ending" },
+        { "id": "included-ending", "tapId": "choose-ending-1", "seeId": "ending-player", "media": "playing" },
+        { "id": "close-ending", "tapRole": { "role": "button", "name": "Close ending" }, "see": "Choose an ending" },
+        { "id": "back-to-series", "tapRole": { "role": "button", "name": "Close" }, "see": "Episodes" },
+        { "id": "play-seven", "tapId": "episode-7", "see": "Episode 7 of 20", "media": "playing" },
+        { "id": "profile", "tap": "Profile", "see": "Cancel renewal (preview)" },
+        { "id": "restore", "tap": "Restore purchases", "see": "Purchases restored." },
+        { "id": "cancel", "tap": "Cancel renewal (preview)", "seeId": "plan-expiry" }
+      ]
+    },
+    {
+      "name": "yearly-plan-reminder",
+      "start": "/",
+      "steps": [
+        { "id": "profile", "tap": "Profile", "see": "View plans" },
+        { "id": "plans", "tap": "View plans", "see": "KET plans" },
+        { "id": "yearly-reminder", "tapId": "plan-yearly", "see": "Renews at $39.99 every year until you cancel." },
+        { "id": "subscribe", "tap": "Subscribe · $39.99", "see": "Plan active" }
       ]
     }
   ]

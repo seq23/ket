@@ -9,5 +9,5 @@ module.exports = ({ config }) => {
       throw new Error('KET preview purchases are restricted to the local review web export.');
     }
   }
-  return { ...config, plugins: [...config.plugins, 'expo-secure-store'] };
+  return { ...config, plugins: [...config.plugins, 'expo-secure-store', 'expo-notifications'] };
 };
