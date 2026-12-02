@@ -1,8 +1,9 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEvent, useEventListener } from 'expo';
-import { useVideoPlayer, VideoView } from 'expo-video';
+import { useVideoPlayer, VideoView, type VideoSource } from 'expo-video';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, PanResponder, Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { AppState, Modal, PanResponder, Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { FREE_EPISODES, PLACEHOLDER_LABEL, type StoryItem, type Series } from './catalog';
 import { FREE_MEDIA } from './preview-media';
 import type { Theme } from './theme';
@@ -36,7 +37,7 @@ export function IconButton({
 function Clip({
   item, source, active, shouldPlay, seekTo, captions, theme, onProgress, onPlaying, onEnded,
 }: {
-  item: StoryItem; source: number; active: boolean; shouldPlay: boolean; seekTo: number;
+  item: StoryItem; source: VideoSource; active: boolean; shouldPlay: boolean; seekTo: number;
   captions: boolean; theme: Theme; onProgress: (seconds: number) => void;
   onPlaying: (playing: boolean) => void; onEnded: () => void;
 }) {
@@ -109,7 +110,7 @@ function Clip({
           padding: theme.spacing.large,
         }]}>
           <Text accessibilityRole="alert" style={{ color: theme.player.text, fontSize: theme.type.body }}>
-            This episode couldn’t play.
+            This video couldn’t play.
           </Text>
         </View>
       )}
@@ -131,10 +132,11 @@ type Props = {
   onSeries: () => void;
   onEpisodes: () => void;
   onSave: () => void;
+  onFinale: () => void;
 };
 
 export function EpisodePlayer({
-  series, episode, resumeAt, active, mediaReady, saved, theme, onRemember, onEpisode, onBrowse, onSeries, onEpisodes, onSave,
+  series, episode, resumeAt, active, mediaReady, saved, theme, onRemember, onEpisode, onBrowse, onSeries, onEpisodes, onSave, onFinale,
 }: Props) {
   const [pausedEpisode, setPausedEpisode] = useState<string | null>(null);
   const [captions, setCaptions] = useState(true);
@@ -151,6 +153,7 @@ export function EpisodePlayer({
 
   const previous = episode.number > 1 ? episode.number - 1 : null;
   const next = episode.number < series.episodes.length ? episode.number + 1 : null;
+  const finaleReached = next === null && (position.id === episode.id ? position.seconds : resumeAt) >= episode.durationSeconds;
   const navigation = useRef({ previous, next, onEpisode });
   navigation.current = { previous, next, onEpisode };
   const swipe = useMemo(() => PanResponder.create({
@@ -210,6 +213,7 @@ export function EpisodePlayer({
               setPlayingEpisode(null);
               setPausedEpisode(item.id);
               saveTime(item.durationSeconds);
+              if (item.number === series.episodes.length) onFinale();
             }}
           />
         );
@@ -285,11 +289,40 @@ export function EpisodePlayer({
             onPress={() => previous && onEpisode(previous)} />
           <IconButton icon="text-outline" label={captions ? 'Turn subtitles off' : 'Turn subtitles on'} theme={theme}
             onPress={() => setCaptions(!captions)} selected={captions} />
-          <IconButton icon={next && next > FREE_EPISODES ? 'lock-closed-outline' : 'chevron-up'}
-            label="Next episode" theme={theme} testID="next-episode" disabled={!next} onPress={() => next && onEpisode(next)} />
+          {finaleReached
+            ? <IconButton icon="git-branch-outline" label="Choose an ending" theme={theme} onPress={onFinale} />
+            : <IconButton icon={next && next > FREE_EPISODES ? 'lock-closed-outline' : 'chevron-up'}
+                label="Next episode" theme={theme} testID="next-episode" disabled={!next} onPress={() => next && onEpisode(next)} />}
         </View>
       </View>
     </View>
+  );
+}
+
+export function EndingPlayer({ item, source, theme, onClose }: { item: StoryItem; source: string; theme: Theme; onClose: () => void }) {
+  const [playing, setPlaying] = useState(true);
+  return (
+    <Modal visible animationType="fade" onRequestClose={onClose}>
+      <SafeAreaView style={{ flex: 1, alignItems: 'center', backgroundColor: theme.player.background }} accessibilityViewIsModal>
+        <View style={{ flex: 1, width: '100%', maxWidth: theme.size.maxWidth, justifyContent: 'space-between' }} testID="ending-player">
+          <Clip item={item} source={source} active shouldPlay={playing} seekTo={0} captions theme={theme}
+            onProgress={() => {}} onPlaying={() => {}} onEnded={() => setPlaying(false)} />
+          <View style={{ alignItems: 'flex-end', padding: theme.spacing.medium }}>
+            <IconButton icon="close" label="Close ending" theme={theme} onPress={onClose} />
+          </View>
+          <View style={[styles.row, { padding: theme.spacing.medium, gap: theme.spacing.medium, backgroundColor: theme.player.chrome }]}>
+            <View style={{ flex: 1, gap: theme.spacing.tiny }}>
+              <Text accessibilityRole="header" style={{ color: theme.player.text, fontSize: theme.type.heading, fontWeight: theme.weight.bold }}>
+                {item.title}
+              </Text>
+              <Text style={{ color: theme.player.muted, fontSize: theme.type.caption }}>{PLACEHOLDER_LABEL}</Text>
+            </View>
+            <IconButton icon={playing ? 'pause' : 'play'} label={playing ? 'Pause ending' : 'Play ending'}
+              theme={theme} onPress={() => setPlaying(!playing)} />
+          </View>
+        </View>
+      </SafeAreaView>
+    </Modal>
   );
 }
 

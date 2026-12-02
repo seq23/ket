@@ -1,0 +1,13 @@
+module.exports = ({ config }) => {
+  if (process.env.EXPO_PUBLIC_KET_PREVIEW === '1') {
+    const args = process.argv.slice(2);
+    const platformFlags = args.filter((arg) => ['-p', '--platform'].includes(arg) || arg.startsWith('--platform='));
+    const platformAt = args.indexOf('--platform');
+    const webExport = args.includes('export') && platformFlags.length === 1 && platformAt >= 0 && args[platformAt + 1] === 'web';
+    if (!webExport || process.env.KET_WEB_PREVIEW !== '1' || process.env.KET_RELEASE_BUILD === '1' ||
+      process.env.EAS_BUILD || process.env.EAS_BUILD_PROFILE) {
+      throw new Error('KET preview purchases are restricted to the local review web export.');
+    }
+  }
+  return { ...config, plugins: [...config.plugins, 'expo-secure-store'] };
+};

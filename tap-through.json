@@ -27,6 +27,16 @@
         { "id": "library", "tap": "Library", "see": "Saved series" },
         { "id": "saved-on-reopen", "reload": true, "seeRole": { "role": "button", "name": "Remove saved series" }, "media": "playing" }
       ]
+    },
+    {
+      "name": "ending-purchase",
+      "start": "/",
+      "steps": [
+        { "id": "series", "tapId": "open-series", "see": "A Lagos nurse marries into a Houston family that has already planned a future without her." },
+        { "id": "finale", "tap": "Preview finale", "see": "Choose an ending", "seeId": "ending-3" },
+        { "id": "confirmation", "tapId": "choose-ending-2", "see": "One-time charge of $0.99 for this ending." },
+        { "id": "ending-playback", "tap": "Confirm $0.99", "seeId": "ending-player", "media": "playing" }
+      ]
     }
   ]
 }

@@ -14,7 +14,10 @@
       }
     },
     "production": {
-      "environment": "production"
+      "environment": "production",
+      "env": {
+        "KET_RELEASE_BUILD": "1"
+      }
     }
   }
 }

@@ -1,9 +1,12 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useCallback, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, useColorScheme, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useColorScheme, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FREE_EPISODES, LANE_SHELVES, SERIES, type Series, type StoryItem } from '../src/catalog';
-import { EpisodePlayer, IconButton } from '../src/episode-player';
+import { EndingPlayer, EpisodePlayer, IconButton } from '../src/episode-player';
+import { billing } from '../src/billing/adapter';
+import { ENDING_PRICE_USD, ENDING_PURCHASE_LIMIT, freeAccess, ownsEnding, type Access } from '../src/billing/products';
+import type { Quote } from '../src/billing/purchase';
 import { posterColors, themes, type Theme } from '../src/theme';
 import { useWatchHistory } from '../src/use-watch-history';
 import { type Position } from '../src/watch-history';
@@ -12,6 +15,7 @@ type Tab = 'For you' | 'Library' | 'Profile';
 type Selection = { series: Series; episode: number; resumeAt: number };
 type Page = { kind: 'player' } | { kind: 'browse' } | { kind: 'series'; series: Series };
 
+const previewPurchasesEnabled = process.env.EXPO_PUBLIC_KET_PREVIEW === '1' && Platform.OS === 'web';
 const tabs = [
   { label: 'For you', icon: 'play-circle-outline' },
   { label: 'Library', icon: 'bookmark-outline' },
@@ -26,6 +30,9 @@ export default function Home() {
   const [tab, setTab] = useState<Tab>('For you');
   const [sheet, setSheet] = useState(false);
   const [locked, setLocked] = useState<StoryItem | null>(null);
+  const [finale, setFinale] = useState<Series | null>(null);
+  const [libraryEnding, setLibraryEnding] = useState<{ series: Series; item: StoryItem } | null>(null);
+  const [access, setAccess] = useState<Access>(freeAccess);
   const initialSeries = SERIES.find(({ id }) => id === history?.lastSeries) ?? SERIES[0];
   const initial = history?.positions[initialSeries.id];
   const current = selection ?? { series: initialSeries, episode: initial?.episode ?? 1, resumeAt: initial?.seconds ?? 0 };
@@ -33,6 +40,13 @@ export default function Home() {
   const lastPosition = history?.positions[series.id];
   const resumeAt = lastPosition?.episode === episode ? lastPosition.seconds : current.resumeAt;
   const playerVisible = tab === 'For you' && page.kind === 'player';
+
+  useEffect(() => {
+    if (tab !== 'Library') return;
+    let active = true;
+    void billing.access().then((result) => { if (active) setAccess(result); }).catch(() => {});
+    return () => { active = false; };
+  }, [tab]);
 
   const openEpisode = useCallback((target: Series, number: number) => {
     const item = target.episodes[number - 1];
@@ -58,7 +72,7 @@ export default function Home() {
             <SafeAreaView style={{ flex: 1, backgroundColor: theme.player.background }} edges={['top']}>
               <EpisodePlayer
                 key={series.id} series={series} episode={series.episodes[episode - 1]} resumeAt={resumeAt}
-                theme={theme} mediaReady={history !== null} active={history !== null && !sheet && !locked}
+                theme={theme} mediaReady={history !== null} active={history !== null && !sheet && !locked && !finale}
                 saved={history?.saved.includes(series.id) ?? false}
                 onRemember={(seconds) => remember(series.id, { episode, seconds })}
                 onEpisode={(number) => openEpisode(series, number)}
@@ -66,6 +80,7 @@ export default function Home() {
                 onSeries={() => setPage({ kind: 'series', series })}
                 onEpisodes={() => setSheet(true)}
                 onSave={() => toggleSaved(series.id)}
+                onFinale={() => setFinale(series)}
               />
             </SafeAreaView>
           )}
@@ -86,6 +101,7 @@ export default function Home() {
           )}
           {tab === 'For you' && page.kind === 'series' && (
             <SeriesPage series={page.series} theme={theme} position={history?.positions[page.series.id]}
+              onFinale={() => setFinale(page.series)}
               back={() => setPage({ kind: 'browse' })} onEpisode={(number) => openEpisode(page.series, number)} />
           )}
           {tab === 'Library' && (
@@ -100,6 +116,13 @@ export default function Home() {
                 {!Object.keys(history?.positions ?? {}).length && (
                   <Body theme={theme}>Episodes you start appear here.</Body>
                 )}
+              </View>
+              <View style={{ gap: theme.spacing.small }}>
+                <Heading theme={theme}>Endings you own</Heading>
+                {SERIES.flatMap((entry) => entry.endings.filter((item) => access.endings.includes(item.id))
+                  .map((item) => <Action key={item.id} theme={theme} title={item.title} icon="play-outline"
+                    onPress={() => setLibraryEnding({ series: entry, item })} />))}
+                {!access.endings.length && <Body theme={theme}>Endings you buy appear here.</Body>}
               </View>
               <View style={{ gap: theme.spacing.small }}>
                 <Heading theme={theme}>Saved series</Heading>
@@ -152,12 +175,15 @@ export default function Home() {
         <Body theme={theme}>{locked.title}</Body>
         <Body theme={theme}>The first {FREE_EPISODES} episodes are available to watch.</Body>
       </Drawer>}
+      {finale && <Finale key={finale.id} series={finale} theme={theme} onAccess={setAccess} onClose={() => setFinale(null)} />}
+      {libraryEnding && <Finale key={libraryEnding.item.id} series={libraryEnding.series} initialEnding={libraryEnding.item}
+        theme={theme} onAccess={setAccess} onClose={() => setLibraryEnding(null)} />}
     </SafeAreaView>
   );
 }
 
-function SeriesPage({ series, theme, position, back, onEpisode }: {
-  series: Series; theme: Theme; position?: Position; back: () => void; onEpisode: (number: number) => void;
+function SeriesPage({ series, theme, position, back, onEpisode, onFinale }: {
+  series: Series; theme: Theme; position?: Position; back: () => void; onEpisode: (number: number) => void; onFinale: () => void;
 }) {
   const colors = posterColors[series.id as keyof typeof posterColors];
   return (
@@ -181,7 +207,130 @@ function SeriesPage({ series, theme, position, back, onEpisode }: {
         <Heading theme={theme}>Episodes</Heading>
         <EpisodeGrid series={series} theme={theme} current={position?.episode} onEpisode={onEpisode} />
       </View>
+      {(previewPurchasesEnabled || (position?.episode === series.episodes.length &&
+        position.seconds >= series.episodes.at(-1)!.durationSeconds)) && (
+        <Action theme={theme} title={previewPurchasesEnabled ? 'Preview finale' : 'Choose an ending'}
+          icon="git-branch-outline" onPress={onFinale} />
+      )}
     </PageLayout>
+  );
+}
+
+function Finale({ series, theme, initialEnding, onAccess, onClose }: {
+  series: Series; theme: Theme; initialEnding?: StoryItem; onAccess: (access: Access) => void; onClose: () => void;
+}) {
+  const [access, setAccess] = useState<Access | null>(null);
+  const [confirmation, setConfirmation] = useState<{ item: StoryItem; quote: Quote } | null>(null);
+  const [playback, setPlayback] = useState<{ item: StoryItem; source: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const operating = useRef(false);
+
+  async function run(task: () => Promise<void>) {
+    if (operating.current) return;
+    operating.current = true;
+    setBusy(true);
+    setMessage('');
+    try {
+      await task();
+    } catch (error) {
+      setMessage(error instanceof Error && error.message === 'pending_purchase'
+        ? 'Another ending purchase is still pending. Check that ending again.'
+        : 'Couldn’t check. Try again.');
+    } finally {
+      operating.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function refresh() {
+    const result = await billing.access();
+    setAccess(result);
+    onAccess(result);
+    return result;
+  }
+
+  async function play(item: StoryItem) {
+    setPlayback({ item, source: await billing.media(item.id) });
+  }
+
+  useEffect(() => {
+    void run(async () => {
+      const result = await refresh();
+      if (initialEnding && ownsEnding(result, initialEnding.id)) await play(initialEnding);
+    });
+  }, [initialEnding]);
+
+  function choose(item: StoryItem) {
+    void run(async () => {
+      const latest = await refresh();
+      if (ownsEnding(latest, item.id)) await play(item);
+      else if (latest.endings.length < ENDING_PURCHASE_LIMIT) {
+        setConfirmation({ item, quote: await billing.quote(item.id) });
+      }
+    });
+  }
+
+  function purchase() {
+    if (!confirmation) return;
+    const { item, quote } = confirmation;
+    setConfirmation(null);
+    void run(async () => {
+      const result = await billing.buy(item.id, quote);
+      if (result.outcome === 'cancelled') return;
+      setAccess(result.access);
+      onAccess(result.access);
+      if (ownsEnding(result.access, item.id)) await play(item);
+      else setMessage('Couldn’t check. Try again.');
+    });
+  }
+
+  function close() {
+    if (operating.current) return;
+    if (playback) setPlayback(null);
+    else if (confirmation) setConfirmation(null);
+    else onClose();
+  }
+
+  const capped = (access?.endings.length ?? 0) >= ENDING_PURCHASE_LIMIT;
+  if (playback) return <EndingPlayer item={playback.item} source={playback.source} theme={theme} onClose={close} />;
+  return (
+    <Drawer theme={theme} title={confirmation ? 'Confirm purchase' : 'Choose an ending'} onClose={close}>
+      {!!message && <Text accessibilityRole="alert" style={{ color: theme.color.text, fontSize: theme.type.body }}>{message}</Text>}
+      {busy && <Text accessibilityRole="progressbar" style={{ color: theme.color.muted, fontSize: theme.type.caption }}>Checking…</Text>}
+      {confirmation ? (
+        <>
+          <Heading theme={theme}>{confirmation.item.title}</Heading>
+          <Body theme={theme}>One-time charge of {confirmation.quote.price} for this ending.</Body>
+          {previewPurchasesEnabled && <Body theme={theme}>Preview purchase. No charge.</Body>}
+          <Action theme={theme} title={`Confirm ${confirmation.quote.price}`} icon="card-outline" onPress={purchase} />
+        </>
+      ) : (
+        <>
+          <Body theme={theme}>{series.title}</Body>
+          {capped && !access?.planExpiresAt && <Body theme={theme}>You’ve bought {ENDING_PURCHASE_LIMIT} endings. More endings require a plan.</Body>}
+          {!!message && <Action theme={theme} title="Check purchases" icon="refresh-outline" disabled={busy}
+            onPress={() => void run(async () => { await refresh(); })} />}
+          {series.endings.map((item) => {
+            const owned = access && ownsEnding(access, item.id);
+            return (
+              <View key={item.id} testID={`ending-${item.number}`} style={{
+                padding: theme.spacing.medium, gap: theme.spacing.small, backgroundColor: theme.color.panel,
+                borderRadius: theme.size.radius,
+              }}>
+                <Body theme={theme}>Ending {item.number}</Body>
+                <Heading theme={theme}>{item.title}</Heading>
+                <Body theme={theme}>{item.synopsis[0]}</Body>
+                <Action theme={theme} title={owned ? 'Watch ending' : capped ? 'Plan required' : 'Buy ending'}
+                  icon={owned ? 'play-outline' : capped ? 'lock-closed-outline' : 'card-outline'}
+                  testID={`choose-ending-${item.number}`} disabled={busy || !access || (!owned && capped)} onPress={() => choose(item)} />
+              </View>
+            );
+          })}
+          {previewPurchasesEnabled && <Body theme={theme}>Preview ending price {ENDING_PRICE_USD}</Body>}
+        </>
+      )}
+    </Drawer>
   );
 }
 
@@ -284,14 +433,16 @@ function SeriesLink({ series, detail, theme, onPress }: {
   );
 }
 
-function Action({ title, icon, theme, onPress }: {
-  title: string; icon: React.ComponentProps<typeof Ionicons>['name']; theme: Theme; onPress: () => void;
+function Action({ title, icon, theme, onPress, disabled = false, testID }: {
+  title: string; icon: React.ComponentProps<typeof Ionicons>['name']; theme: Theme; onPress: () => void; disabled?: boolean;
+  testID?: string;
 }) {
   return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => ({
+    <Pressable accessibilityRole="button" accessibilityState={{ disabled }} testID={testID}
+      disabled={disabled} onPress={onPress} style={({ pressed }) => ({
       flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
       height: theme.size.hit, gap: theme.spacing.small, borderRadius: theme.size.radius,
-      backgroundColor: theme.color.accent, opacity: pressed ? 0.8 : 1,
+      backgroundColor: theme.color.accent, opacity: disabled ? 0.55 : pressed ? 0.8 : 1,
     })}>
       <Ionicons name={icon} color={theme.color.onAccent} size={theme.size.icon} />
       <Text style={{ color: theme.color.onAccent, fontSize: theme.type.caption, fontWeight: theme.weight.bold }}>{title}</Text>

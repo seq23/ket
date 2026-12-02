@@ -26,7 +26,7 @@ jobs:
           cache: npm
       - run: npm ci --no-audit --no-fund
       - run: npx playwright install --with-deps chromium
-      - run: npm run preview:web
+      - run: npm run preview:review
       - name: Record phone journeys
         run: |
           npm run preview:serve > "$RUNNER_TEMP/ket-preview.log" 2>&1 &
