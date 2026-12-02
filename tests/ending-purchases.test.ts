@@ -179,6 +179,15 @@ test('protected plan media requires matching active sandbox subscription and kee
   assert.equal((await send('/v1/media', demand)).status, 503);
 });
 
+test('a client-reported interstitial dismissal cannot grant an episode or an ending', async () => {
+  const { send } = fixture();
+  const claim = { adShown: true, adClosed: true, verifiedReward: true };
+  const episode = PROTECTED_EPISODES[0];
+  assert.equal((await send('/v1/media', { episode: episode.id, ...claim })).status, 403);
+  assert.equal((await send(episode.mediaPath)).status, 403);
+  assert.equal((await send('/v1/media', { ...requestEnding(first), ...claim })).status, 403);
+});
+
 test('credit uses verified ending history and only one subscription checkout can open', async () => {
   const { send, pay, subscribe } = fixture();
   const credit = { plan: 'monthly', credit: true, count: 3 };

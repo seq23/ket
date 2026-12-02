@@ -4,7 +4,8 @@
     "storeCheckoutAndRestore": "The web review uses a browser-local adapter. Sandbox provider verification is tested separately.",
     "subscriptionManagement": "The web review turns off simulated renewal. Device store settings require a native sandbox account.",
     "renewalReminder": "The web review cannot schedule a device notification. The reminder date is based on the verified upcoming expiry.",
-    "endingShare": "The web review copies the ending message. On iOS and Android the share sheet receives the card as an image."
+    "endingShare": "The web review copies the ending message. On iOS and Android the share sheet receives the card as an image.",
+    "episodeInterstitial": "The web review shows a simulated ad and plays the episode placeholder. The native test ad has no verified dismissal for server access."
   },
   "journeys": [
     {
@@ -18,9 +19,20 @@
         { "id": "resume", "tapRole": { "role": "button", "name": "Play episode" }, "seeRole": { "role": "button", "name": "Pause episode" }, "media": "playing" },
         { "id": "swipe-back", "swipe": "down", "see": "Episode 1 of 20", "media": "playing" },
         { "id": "open-episodes", "tapId": "open-episodes", "see": "Episodes", "seeId": "episode-6" },
-        { "id": "open-six", "tapId": "episode-6", "see": "Episode 6 of 20", "media": "playing", "seconds": 2 },
-        { "id": "remember-progress", "reload": true, "see": "Episode 6 of 20", "media": "playing", "seconds": 1.5 },
-        { "id": "lock-seven", "swipe": "up", "see": "Episode 7 is locked", "media": "paused" }
+        { "id": "open-six", "tapId": "episode-6", "see": "Episode 6 of 20", "media": "playing", "seconds": 2, "hideId": "preview-interstitial" },
+        { "id": "remember-progress", "reload": true, "see": "Episode 6 of 20", "media": "playing", "seconds": 1.5 }
+      ]
+    },
+    {
+      "name": "automatic-episode-ads",
+      "start": "/",
+      "steps": [
+        { "id": "open-episodes", "tapId": "open-episodes", "see": "Episodes", "seeId": "episode-6" },
+        { "id": "open-six", "tapId": "episode-6", "see": "Episode 6 of 20", "media": "playing", "hideId": "preview-interstitial" },
+        { "id": "ad-before-seven", "swipe": "up", "see": "Test ad", "media": "paused" },
+        { "id": "open-seven", "tapId": "close-test-ad", "see": "Episode 7 of 20", "media": "playing", "hideId": "preview-interstitial" },
+        { "id": "ad-before-eight", "swipe": "up", "see": "Test ad", "media": "paused" },
+        { "id": "open-eight", "tapId": "close-test-ad", "see": "Episode 8 of 20", "media": "playing", "hideId": "preview-interstitial" }
       ]
     },
     {
@@ -75,7 +87,7 @@
         { "id": "included-ending", "tapId": "choose-ending-1", "seeId": "ending-player", "media": "playing" },
         { "id": "close-ending", "tapRole": { "role": "button", "name": "Close ending" }, "see": "Choose an ending" },
         { "id": "back-to-series", "tapRole": { "role": "button", "name": "Close" }, "see": "Episodes" },
-        { "id": "play-seven", "tapId": "episode-7", "see": "Episode 7 of 20", "media": "playing" },
+        { "id": "play-seven", "tapId": "episode-7", "see": "Episode 7 of 20", "media": "playing", "hideId": "preview-interstitial" },
         { "id": "profile", "tap": "Profile", "see": "Cancel renewal (preview)" },
         { "id": "restore", "tap": "Restore purchases", "see": "Purchases restored." },
         { "id": "cancel", "tap": "Cancel renewal (preview)", "seeId": "plan-expiry" }

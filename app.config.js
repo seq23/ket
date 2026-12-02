@@ -9,5 +9,17 @@ module.exports = ({ config }) => {
       throw new Error('KET preview purchases are restricted to the local review web export.');
     }
   }
-  return { ...config, plugins: [...config.plugins, 'expo-secure-store', 'expo-notifications'] };
+  return {
+    ...config,
+    plugins: [
+      ...config.plugins,
+      'expo-secure-store',
+      'expo-notifications',
+      ['react-native-google-mobile-ads', {
+        androidAppId: 'ca-app-pub-3940256099942544~3347511713',
+        iosAppId: 'ca-app-pub-3940256099942544~1458002511',
+        delayAppMeasurementInit: true,
+      }],
+    ],
+  };
 };

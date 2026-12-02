@@ -7,6 +7,7 @@ import { endingTease, laneName, seriesHook, seriesPairing } from '../src/catalog
 import { useLanguage } from '../src/language';
 import { LANGUAGE_NAMES, LANGUAGE_TAGS, type StringKey } from '../src/strings';
 import { EndingPlayer, EpisodePlayer, IconButton } from '../src/episode-player';
+import { EpisodeAd, episodeAdsEnabled } from '../src/episode-ad';
 import { billing } from '../src/billing/adapter';
 import { ENDING_PRICE_USD, ENDING_PURCHASE_LIMIT, PLANS, PLAN_CREDIT_CENTS, PLAN_FIRST_MONTH_CENTS,
   freeAccess, hasPlan, ownsEnding, priceUSD, type Access, type Plan } from '../src/billing/products';
@@ -38,6 +39,8 @@ export default function Home() {
   const [tab, setTab] = useState<Tab>('forYou');
   const [sheet, setSheet] = useState(false);
   const [locked, setLocked] = useState<{ series: Series; item: StoryItem } | null>(null);
+  const [adFailed, setAdFailed] = useState(false);
+  const [adMedia, setAdMedia] = useState<{ id: string; source: string } | null>(null);
   const [finale, setFinale] = useState<Series | null>(null);
   const [libraryEnding, setLibraryEnding] = useState<{ series: Series; item: StoryItem } | null>(null);
   const [access, setAccess] = useState<Access>(freeAccess);
@@ -55,12 +58,14 @@ export default function Home() {
   const initialSeries = SERIES.find(({ id }) => id === history?.lastSeries) ?? SERIES[0];
   const initial = history?.positions[initialSeries.id];
   const requested = selection ?? { series: initialSeries, episode: initial?.episode ?? 1, resumeAt: initial?.seconds ?? 0 };
-  const current = requested.episode > FREE_EPISODES && !planActive
+  const adAllowsEpisode = !!adMedia && requested.series.episodes[requested.episode - 1]?.id === adMedia.id;
+  const current = requested.episode > FREE_EPISODES && !planActive && !adAllowsEpisode
     ? { series: requested.series, episode: FREE_EPISODES, resumeAt: 0 } : requested;
   const { series, episode } = current;
   const lastPosition = history?.positions[series.id];
   const resumeAt = lastPosition?.episode === episode ? lastPosition.seconds : current.resumeAt;
   const playerVisible = tab === 'forYou' && page.kind === 'player';
+  const adPending = !!locked && episodeAdsEnabled && !adFailed && !planActive && !planOpen;
 
   const updateAccess = useCallback((result: Access) => {
     refreshing.current++;
@@ -104,13 +109,7 @@ export default function Home() {
     return () => { active = false; };
   }, [episode, mediaRetry, planActive, playerVisible, series]);
 
-  const openEpisode = useCallback((target: Series, number: number) => {
-    const item = target.episodes[number - 1];
-    if (!item) return;
-    if (number > FREE_EPISODES && !planActive) {
-      setLocked({ series: target, item });
-      return;
-    }
+  const playEpisode = useCallback((target: Series, number: number) => {
     const position = history?.positions[target.id];
     const resumeAt = position?.episode === number ? position.seconds : 0;
     remember(target.id, { episode: number, seconds: resumeAt });
@@ -119,7 +118,19 @@ export default function Home() {
     setPage({ kind: 'player' });
     setSheet(false);
     setLocked(null);
-  }, [history?.positions, planActive, remember]);
+  }, [history?.positions, remember]);
+
+  const openEpisode = useCallback((target: Series, number: number) => {
+    const item = target.episodes[number - 1];
+    if (!item) return;
+    if (number > FREE_EPISODES && !planActive && adMedia?.id !== item.id) {
+      setAdFailed(false);
+      setLocked({ series: target, item });
+      return;
+    }
+    if (adMedia?.id !== item.id) setAdMedia(null);
+    playEpisode(target, number);
+  }, [adMedia, planActive, playEpisode]);
 
   useEffect(() => {
     if (locked && planActive && !planOpen) openEpisode(locked.series, locked.item.number);
@@ -150,14 +161,15 @@ export default function Home() {
   return (
     <SafeAreaView style={{ flex: 1, alignItems: 'center', backgroundColor: theme.color.backdrop }}
       edges={['bottom', 'left', 'right']}>
-      <View style={{ flex: 1, width: '100%', maxWidth: theme.size.maxWidth, backgroundColor: theme.color.surface }}>
+      <View pointerEvents={adPending ? 'none' : 'auto'}
+        style={{ flex: 1, width: '100%', maxWidth: theme.size.maxWidth, backgroundColor: theme.color.surface }}>
         <View style={{ flex: 1 }}>
           {playerVisible && (
             <SafeAreaView style={{ flex: 1, backgroundColor: theme.player.background }} edges={['top']}>
               <EpisodePlayer
                 key={series.id} series={series} episode={series.episodes[episode - 1]} resumeAt={resumeAt}
                 theme={theme} mediaReady={languageReady && history !== null && (accessReady || requested.episode <= FREE_EPISODES)}
-                protectedMedia={planActive ? protectedMedia : undefined}
+                protectedMedia={planActive ? protectedMedia : adMedia ? { [adMedia.id]: adMedia.source } : undefined}
                 active={history !== null && !sheet && !locked && !finale && !planOpen}
                 saved={history?.saved.includes(series.id) ?? false}
                 onRemember={(seconds) => { if (requested.episode === episode) remember(series.id, { episode, seconds }); }}
@@ -251,6 +263,7 @@ export default function Home() {
                   onPress={() => void accountAction('restore')} />
                 {!!accountMessage && <Text accessibilityRole="alert" style={{ color: theme.color.text }}>{t(accountMessage)}</Text>}
               </View>
+              {episodeAdsEnabled && <Body theme={theme}>{t('adPrivacy')}</Body>}
             </PageLayout>
           )}
         </View>
@@ -283,8 +296,20 @@ export default function Home() {
         <Body theme={theme}>{series.title}</Body>
         <EpisodeGrid series={series} theme={theme} current={episode} planActive={planActive} onEpisode={(number) => openEpisode(series, number)} />
       </Drawer>}
-      {locked && !planOpen && <Drawer theme={theme} title={t('lockedEpisode', { number: locked.item.number })} onClose={() => setLocked(null)}>
+      {locked && adPending && <EpisodeAd key={locked.item.id} episodeId={locked.item.id} theme={theme} onResult={(source) => {
+        if (!source) {
+          setAdFailed(true);
+          return;
+        }
+        setAdMedia({ id: locked.item.id, source });
+        playEpisode(locked.series, locked.item.number);
+      }} />}
+      {locked && !adPending && !planOpen && <Drawer theme={theme} title={t('lockedEpisode', { number: locked.item.number })} onClose={() => setLocked(null)}>
         <Body theme={theme}>{locked.item.title}</Body>
+        {adFailed && <>
+          <Body theme={theme}>{t('noAdAvailable')}</Body>
+          <Action theme={theme} title={t('retryEpisode')} icon="refresh-outline" onPress={() => setAdFailed(false)} />
+        </>}
         <Action theme={theme} title={t('watchWithPlan')} icon="play-outline" onPress={() => setPlanOpen(true)} />
       </Drawer>}
       {finale && !planOpen && <Finale key={finale.id} series={finale} theme={theme} onAccess={updateAccess}

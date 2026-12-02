@@ -90,6 +90,7 @@ try {
             assert.ok(expected || step.seeId || step.seeRole, `Step ${step.id} must assert what appears on screen`);
             if (expected) await page.getByText(expected, { exact: true }).waitFor({ state: 'visible', timeout });
             if (step.seeId) await page.getByTestId(step.seeId).waitFor({ state: 'visible', timeout });
+            if (step.hideId) await page.getByTestId(step.hideId).waitFor({ state: 'hidden', timeout });
             if (step.clipboardDenied) await page.evaluate(() => Reflect.deleteProperty(navigator.clipboard, 'writeText'));
             if (step.clipboard) assert.equal(await page.evaluate(() => navigator.clipboard.readText()), step.clipboard);
             if (step.disabledId) assert.ok(await page.getByTestId(step.disabledId).isDisabled(), `Expected disabled control after ${step.id}`);
