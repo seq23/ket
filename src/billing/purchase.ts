@@ -1,4 +1,5 @@
 import { hasPlan, type Access, type Plan } from './products';
+import type { Locale } from '../catalog';
 
 export type Quote = { price: string };
 export type PlanQuote = Quote & { plan: Plan; renewalPrice: string; credit: boolean };
@@ -14,7 +15,7 @@ export interface Billing {
   restore(): Promise<Access>;
   manage(): Promise<Access>;
   observe(onChange: () => void): () => void;
-  reminder(access: Access, requestPermission?: boolean): Promise<ReminderStatus>;
+  reminder(access: Access, locale: Locale, requestPermission?: boolean): Promise<ReminderStatus>;
 }
 
 type Checkout = {

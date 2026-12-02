@@ -1,8 +1,11 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useColorScheme, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { FREE_EPISODES, LANE_SHELVES, SERIES, type Series, type StoryItem } from '../src/catalog';
+import { FREE_EPISODES, LANE_SHELVES, LOCALES, SERIES, type Series, type StoryItem } from '../src/catalog';
+import { endingTease, laneName, seriesHook, seriesPairing } from '../src/catalog-copy';
+import { useLanguage } from '../src/language';
+import { LANGUAGE_NAMES, LANGUAGE_TAGS, type StringKey } from '../src/strings';
 import { EndingPlayer, EpisodePlayer, IconButton } from '../src/episode-player';
 import { billing } from '../src/billing/adapter';
 import { ENDING_PRICE_USD, ENDING_PURCHASE_LIMIT, PLANS, PLAN_CREDIT_CENTS, PLAN_FIRST_MONTH_CENTS,
@@ -12,24 +15,27 @@ import { posterColors, themes, type Theme } from '../src/theme';
 import { useWatchHistory } from '../src/use-watch-history';
 import { type Position } from '../src/watch-history';
 
-type Tab = 'For you' | 'Library' | 'Profile';
 type Selection = { series: Series; episode: number; resumeAt: number };
 type Page = { kind: 'player' } | { kind: 'browse' } | { kind: 'series'; series: Series };
 
 const previewPurchasesEnabled = process.env.EXPO_PUBLIC_KET_PREVIEW === '1' && Platform.OS === 'web';
-const centralDate = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', dateStyle: 'medium' });
 const tabs = [
-  { label: 'For you', icon: 'play-circle-outline' },
-  { label: 'Library', icon: 'bookmark-outline' },
-  { label: 'Profile', icon: 'person-circle-outline' },
+  { label: 'forYou', icon: 'play-circle-outline' },
+  { label: 'library', icon: 'bookmark-outline' },
+  { label: 'profile', icon: 'person-circle-outline' },
 ] as const;
+type Tab = (typeof tabs)[number]['label'];
 
 export default function Home() {
+  const { locale, ready: languageReady, t } = useLanguage();
+  const centralDate = useMemo(() => new Intl.DateTimeFormat(LANGUAGE_TAGS[locale], {
+    timeZone: 'America/Chicago', dateStyle: 'medium',
+  }), [locale]);
   const theme = themes[useColorScheme() === 'dark' ? 'dark' : 'light'];
   const { history, remember, toggleSaved } = useWatchHistory();
   const [selection, setSelection] = useState<Selection | null>(null);
   const [page, setPage] = useState<Page>({ kind: 'player' });
-  const [tab, setTab] = useState<Tab>('For you');
+  const [tab, setTab] = useState<Tab>('forYou');
   const [sheet, setSheet] = useState(false);
   const [locked, setLocked] = useState<{ series: Series; item: StoryItem } | null>(null);
   const [finale, setFinale] = useState<Series | null>(null);
@@ -37,7 +43,7 @@ export default function Home() {
   const [access, setAccess] = useState<Access>(freeAccess);
   const [accessReady, setAccessReady] = useState(false);
   const [planOpen, setPlanOpen] = useState(false);
-  const [accountMessage, setAccountMessage] = useState('');
+  const [accountMessage, setAccountMessage] = useState<StringKey | null>(null);
   const [accountBusy, setAccountBusy] = useState(false);
   const [reminder, setReminder] = useState<ReminderStatus>('inactive');
   const [protectedMedia, setProtectedMedia] = useState<Record<string, string>>({});
@@ -54,7 +60,7 @@ export default function Home() {
   const { series, episode } = current;
   const lastPosition = history?.positions[series.id];
   const resumeAt = lastPosition?.episode === episode ? lastPosition.seconds : current.resumeAt;
-  const playerVisible = tab === 'For you' && page.kind === 'player';
+  const playerVisible = tab === 'forYou' && page.kind === 'player';
 
   const updateAccess = useCallback((result: Access) => {
     refreshing.current++;
@@ -77,9 +83,9 @@ export default function Home() {
 
   useEffect(() => {
     let active = true;
-    if (accessReady) void billing.reminder(access).then((status) => { if (active) setReminder(status); });
+    if (accessReady && languageReady) void billing.reminder(access, locale).then((status) => { if (active) setReminder(status); });
     return () => { active = false; };
-  }, [access, accessReady]);
+  }, [access, accessReady, languageReady, locale]);
 
   useEffect(() => {
     if (!planActive || !playerVisible) {
@@ -108,7 +114,7 @@ export default function Home() {
     const position = history?.positions[target.id];
     const resumeAt = position?.episode === number ? position.seconds : 0;
     setSelection({ series: target, episode: number, resumeAt });
-    setTab('For you');
+    setTab('forYou');
     setPage({ kind: 'player' });
     setSheet(false);
     setLocked(null);
@@ -122,18 +128,18 @@ export default function Home() {
     if (accountRunning.current) return;
     accountRunning.current = true;
     setAccountBusy(true);
-    setAccountMessage('');
+    setAccountMessage(null);
     try {
       const result = action === 'reminder' ? await billing.access() : await billing[action]();
       updateAccess(result);
-      if (action === 'restore') setAccountMessage(hasPlan(result) || result.endings.length ? 'Purchases restored.' : 'No purchases found.');
+      if (action === 'restore') setAccountMessage(hasPlan(result) || result.endings.length ? 'restored' : 'noPurchases');
       if (action === 'reminder') {
-        const status = await billing.reminder(result, true);
+        const status = await billing.reminder(result, locale, true);
         setReminder(status);
-        if (status === 'unavailable') setAccountMessage('Allow notifications in your device settings to receive renewal reminders.');
+        if (status === 'unavailable') setAccountMessage('notificationSettings');
       }
     } catch {
-      setAccountMessage('Couldn’t check. Try again.');
+      setAccountMessage('checkError');
     } finally {
       setAccountBusy(false);
       accountRunning.current = false;
@@ -149,7 +155,7 @@ export default function Home() {
             <SafeAreaView style={{ flex: 1, backgroundColor: theme.player.background }} edges={['top']}>
               <EpisodePlayer
                 key={series.id} series={series} episode={series.episodes[episode - 1]} resumeAt={resumeAt}
-                theme={theme} mediaReady={history !== null && (accessReady || requested.episode <= FREE_EPISODES)}
+                theme={theme} mediaReady={languageReady && history !== null && (accessReady || requested.episode <= FREE_EPISODES)}
                 protectedMedia={planActive ? protectedMedia : undefined}
                 active={history !== null && !sheet && !locked && !finale && !planOpen}
                 saved={history?.saved.includes(series.id) ?? false}
@@ -162,87 +168,87 @@ export default function Home() {
                 onFinale={() => setFinale(series)}
               />
               {episode > FREE_EPISODES && mediaError && <View style={{ padding: theme.spacing.medium, gap: theme.spacing.small }}>
-                <Body theme={theme}>Couldn’t check. Try again.</Body>
-                <Action theme={theme} title="Retry episode" icon="refresh-outline" onPress={() => setMediaRetry((value) => value + 1)} />
+                <Body theme={theme}>{t('checkError')}</Body>
+                <Action theme={theme} title={t('retryEpisode')} icon="refresh-outline" onPress={() => setMediaRetry((value) => value + 1)} />
               </View>}
             </SafeAreaView>
           )}
-          {tab === 'For you' && page.kind === 'browse' && (
-            <PageLayout theme={theme} title="Browse series" back={() => setPage({ kind: 'player' })}>
+          {tab === 'forYou' && page.kind === 'browse' && (
+            <PageLayout theme={theme} title={t('browseSeries')} back={() => setPage({ kind: 'player' })}>
               {LANE_SHELVES.map(({ lane, series: shelf }) => (
                 <View key={lane} style={{ gap: theme.spacing.small }} testID="lane-shelf">
-                  <Heading theme={theme}>{lane}</Heading>
+                  <Heading theme={theme}>{laneName(lane, locale)}</Heading>
                   {shelf.map((entry) => (
                     <View key={entry.id} style={{ gap: theme.spacing.small }}>
                       <SeriesLink theme={theme} series={entry} onPress={() => setPage({ kind: 'series', series: entry })} />
-                      <Action theme={theme} title="Play episode 1" icon="play-outline" onPress={() => openEpisode(entry, 1)} />
+                      <Action theme={theme} title={t('playFirst')} icon="play-outline" onPress={() => openEpisode(entry, 1)} />
                     </View>
                   ))}
                 </View>
               ))}
             </PageLayout>
           )}
-          {tab === 'For you' && page.kind === 'series' && (
+          {tab === 'forYou' && page.kind === 'series' && (
             <SeriesPage series={page.series} theme={theme} position={history?.positions[page.series.id]} planActive={planActive}
               onFinale={() => setFinale(page.series)}
               back={() => setPage({ kind: 'browse' })} onEpisode={(number) => openEpisode(page.series, number)} />
           )}
-          {tab === 'Library' && (
-            <PageLayout title="Library" theme={theme}>
+          {tab === 'library' && (
+            <PageLayout title={t('library')} theme={theme}>
               <View style={{ gap: theme.spacing.small }}>
-                <Heading theme={theme}>Continue watching</Heading>
+                <Heading theme={theme}>{t('continueWatching')}</Heading>
                 {SERIES.filter(({ id }) => history?.positions[id]).map((entry) => {
                   const { episode } = history!.positions[entry.id];
-                  return <SeriesLink key={entry.id} series={entry} detail={`Episode ${episode}`}
+                  return <SeriesLink key={entry.id} series={entry} detail={t('episode', { number: episode })}
                     theme={theme} onPress={() => openEpisode(entry, episode)} />;
                 })}
                 {!Object.keys(history?.positions ?? {}).length && (
-                  <Body theme={theme}>Episodes you start appear here.</Body>
+                  <Body theme={theme}>{t('startedEpisodes')}</Body>
                 )}
               </View>
               <View style={{ gap: theme.spacing.small }}>
-                <Heading theme={theme}>Endings you own</Heading>
+                <Heading theme={theme}>{t('ownedEndings')}</Heading>
                 {SERIES.flatMap((entry) => entry.endings.filter((item) => access.endings.includes(item.id))
                   .map((item) => <Action key={item.id} theme={theme} title={item.title} icon="play-outline"
                     onPress={() => setLibraryEnding({ series: entry, item })} />))}
-                {!access.endings.length && <Body theme={theme}>Endings you buy appear here.</Body>}
+                {!access.endings.length && <Body theme={theme}>{t('purchasedEndings')}</Body>}
               </View>
               <View style={{ gap: theme.spacing.small }}>
-                <Heading theme={theme}>Saved series</Heading>
+                <Heading theme={theme}>{t('savedSeries')}</Heading>
                 {SERIES.filter(({ id }) => history?.saved.includes(id)).map((entry) => (
                   <SeriesLink key={entry.id} series={entry} theme={theme} onPress={() => {
-                    setTab('For you');
+                    setTab('forYou');
                     setPage({ kind: 'series', series: entry });
                   }} />
                 ))}
-                {!history?.saved.length && <Body theme={theme}>Use the heart to save a series.</Body>}
+                {!history?.saved.length && <Body theme={theme}>{t('saveHint')}</Body>}
               </View>
             </PageLayout>
           )}
-          {tab === 'Profile' && (
-            <PageLayout title="Profile" theme={theme}>
-              <Body theme={theme}>KET is a diaspora-centred micro-drama app where African diaspora leads meet other worlds.</Body>
+          {tab === 'profile' && (
+            <PageLayout title={t('profile')} theme={theme}>
+              <Body theme={theme}>{t('about')}</Body>
+              <LanguageSettings theme={theme} />
               <View style={{ gap: theme.spacing.small }}>
-                <Heading theme={theme}>Subscription</Heading>
+                <Heading theme={theme}>{t('subscription')}</Heading>
                 {planActive && access.plan ? <>
-                  <Body theme={theme} testID={access.plan.renewsAt ? undefined : 'plan-expiry'}>{access.plan.kind === 'monthly' ? 'Monthly plan' : 'Yearly plan'} · {access.plan.renewsAt
-                    ? `Renews ${centralDate.format(new Date(access.plan.renewsAt))}`
-                    : `Access through ${centralDate.format(new Date(access.plan.expiresAt))}`}</Body>
+                  <Body theme={theme} testID={access.plan.renewsAt ? undefined : 'plan-expiry'}>{t(access.plan.kind === 'monthly' ? 'monthlyPlan' : 'yearlyPlan')} · {access.plan.renewsAt
+                    ? t('renewsOn', { date: centralDate.format(new Date(access.plan.renewsAt)) })
+                    : t('accessThrough', { date: centralDate.format(new Date(access.plan.expiresAt)) })}</Body>
                   {!previewPurchasesEnabled && access.plan.renewsAt && (reminder === 'scheduled'
-                    ? <Body theme={theme}>Renewal reminder scheduled.</Body>
-                    : <Action theme={theme} title="Enable renewal reminders" icon="notifications-outline" disabled={accountBusy}
+                    ? <Body theme={theme}>{t('renewalScheduled')}</Body>
+                    : <Action theme={theme} title={t('enableReminders')} icon="notifications-outline" disabled={accountBusy}
                       onPress={() => void accountAction('reminder')} />)}
-                </> : <Action theme={theme} title="View plans" icon="card-outline" onPress={() => setPlanOpen(true)} />}
+                </> : <Action theme={theme} title={t('viewPlans')} icon="card-outline" onPress={() => setPlanOpen(true)} />}
                 {(!previewPurchasesEnabled || planActive) && <>
-                  <Body theme={theme}>{previewPurchasesEnabled ? 'Cancel renewal in this preview.' :
-                    'Open your store subscription settings, select KET, then tap Cancel subscription.'}</Body>
-                  <Action theme={theme} title={previewPurchasesEnabled ? 'Cancel renewal (preview)' : 'Manage or cancel subscription'}
+                  <Body theme={theme}>{t(previewPurchasesEnabled ? 'previewCancelHint' : 'cancelHint')}</Body>
+                  <Action theme={theme} title={t(previewPurchasesEnabled ? 'previewCancel' : 'manage')}
                     icon="settings-outline" disabled={accountBusy || (previewPurchasesEnabled && !access.plan?.renewsAt)}
                     onPress={() => void accountAction('manage')} />
                 </>}
-                <Action theme={theme} title="Restore purchases" icon="refresh-outline" disabled={accountBusy}
+                <Action theme={theme} title={t('restore')} icon="refresh-outline" disabled={accountBusy}
                   onPress={() => void accountAction('restore')} />
-                {!!accountMessage && <Text accessibilityRole="alert" style={{ color: theme.color.text }}>{accountMessage}</Text>}
+                {!!accountMessage && <Text accessibilityRole="alert" style={{ color: theme.color.text }}>{t(accountMessage)}</Text>}
               </View>
             </PageLayout>
           )}
@@ -257,7 +263,7 @@ export default function Home() {
               <Pressable key={label} accessibilityRole="tab" accessibilityState={{ selected: tab === label }}
                 onPress={() => {
                   setTab(label);
-                  if (label === 'For you') setPage({ kind: 'player' });
+                  if (label === 'forYou') setPage({ kind: 'player' });
                 }}
                 style={({ pressed }) => ({
                   flex: 1, alignSelf: 'stretch', justifyContent: 'center', alignItems: 'center', gap: theme.spacing.tiny,
@@ -265,20 +271,20 @@ export default function Home() {
                 })}>
                 <Ionicons size={theme.size.icon} name={icon} color={color} />
                 <Text style={{ color, fontSize: theme.type.label, fontWeight: tab === label ? theme.weight.bold : theme.weight.medium }}>
-                  {label}
+                  {t(label)}
                 </Text>
               </Pressable>
             );
           })}
         </View>
       </View>
-      {sheet && !locked && !planOpen && <Drawer theme={theme} title="Episodes" onClose={() => setSheet(false)}>
+      {sheet && !locked && !planOpen && <Drawer theme={theme} title={t('episodes')} onClose={() => setSheet(false)}>
         <Body theme={theme}>{series.title}</Body>
         <EpisodeGrid series={series} theme={theme} current={episode} planActive={planActive} onEpisode={(number) => openEpisode(series, number)} />
       </Drawer>}
-      {locked && !planOpen && <Drawer theme={theme} title={`Episode ${locked.item.number} is locked`} onClose={() => setLocked(null)}>
+      {locked && !planOpen && <Drawer theme={theme} title={t('lockedEpisode', { number: locked.item.number })} onClose={() => setLocked(null)}>
         <Body theme={theme}>{locked.item.title}</Body>
-        <Action theme={theme} title="Watch with a plan" icon="play-outline" onPress={() => setPlanOpen(true)} />
+        <Action theme={theme} title={t('watchWithPlan')} icon="play-outline" onPress={() => setPlanOpen(true)} />
       </Drawer>}
       {finale && !planOpen && <Finale key={finale.id} series={finale} theme={theme} onAccess={updateAccess}
         onPlans={() => setPlanOpen(true)} onClose={() => setFinale(null)} />}
@@ -289,10 +295,38 @@ export default function Home() {
   );
 }
 
+function LanguageSettings({ theme }: { theme: Theme }) {
+  const { preference, ready, saving, saveFailed, choose, t } = useLanguage();
+  return (
+    <View style={{ gap: theme.spacing.small }}>
+      <Heading theme={theme}>{t('language')}</Heading>
+      {[null, ...LOCALES].map((value) => {
+        const selected = value === preference && ready;
+        return (
+          <Pressable key={value ?? 'device'} accessibilityRole="button" accessibilityState={{ selected }}
+            accessibilityLanguage={value ? LANGUAGE_TAGS[value] : undefined}
+            testID={`language-${value ?? 'device'}`} disabled={!ready || saving}
+            onPress={() => void choose(value)} style={({ pressed }) => [styles.row, {
+              justifyContent: 'space-between', minHeight: theme.size.hit, paddingHorizontal: theme.spacing.medium,
+              borderRadius: theme.size.radius, backgroundColor: theme.color.panel, opacity: pressed ? 0.72 : 1,
+            }]}>
+            <Text style={{ color: theme.color.text, fontSize: theme.type.body }}>
+              {value ? LANGUAGE_NAMES[value] : t('deviceLanguage')}
+            </Text>
+            {selected && <Ionicons name="checkmark" color={theme.color.accent} size={theme.size.icon} />}
+          </Pressable>
+        );
+      })}
+      {saveFailed && <Text accessibilityRole="alert" style={{ color: theme.color.text }}>{t('languageSaveError')}</Text>}
+    </View>
+  );
+}
+
 function SeriesPage({ series, theme, position, planActive, back, onEpisode, onFinale }: {
   series: Series; theme: Theme; position?: Position; planActive: boolean;
   back: () => void; onEpisode: (number: number) => void; onFinale: () => void;
 }) {
+  const { locale, t } = useLanguage();
   const colors = posterColors[series.id as keyof typeof posterColors];
   return (
     <PageLayout title={series.title} theme={theme} back={back}>
@@ -301,23 +335,23 @@ function SeriesPage({ series, theme, position, planActive, back, onEpisode, onFi
           backgroundColor: colors.background, padding: theme.spacing.wide, minHeight: theme.size.poster * 2,
           justifyContent: 'space-between', gap: theme.spacing.large, borderRadius: theme.size.radius,
         }}>
-          <Text style={{ color: colors.ink, fontSize: theme.type.label, fontWeight: theme.weight.bold }}>{series.lane}</Text>
+          <Text style={{ color: colors.ink, fontSize: theme.type.label, fontWeight: theme.weight.bold }}>{laneName(series.lane, locale)}</Text>
           <Text style={{ color: colors.ink, fontSize: theme.type.title, lineHeight: theme.type.titleLeading, fontWeight: theme.weight.bold }}>
             {series.title}
           </Text>
-          <Text style={{ color: colors.ink, fontSize: theme.type.caption }}>{series.pairing}</Text>
+          <Text style={{ color: colors.ink, fontSize: theme.type.caption }}>{seriesPairing(series, locale)}</Text>
         </View>
-        <Body theme={theme}>{series.hook}</Body>
-        <Action theme={theme} title={position ? 'Continue watching' : 'Start watching'}
+        <Body theme={theme}>{seriesHook(series, locale)}</Body>
+        <Action theme={theme} title={t(position ? 'continueWatching' : 'startWatching')}
           icon="play-outline" onPress={() => onEpisode(position?.episode ?? 1)} />
       </View>
       <View style={{ gap: theme.spacing.small }}>
-        <Heading theme={theme}>Episodes</Heading>
+        <Heading theme={theme}>{t('episodes')}</Heading>
         <EpisodeGrid series={series} theme={theme} current={position?.episode} planActive={planActive} onEpisode={onEpisode} />
       </View>
       {(previewPurchasesEnabled || (position?.episode === series.episodes.length &&
         position.seconds >= series.episodes.at(-1)!.durationSeconds)) && (
-        <Action theme={theme} title={previewPurchasesEnabled ? 'Preview finale' : 'Choose an ending'}
+        <Action theme={theme} title={t(previewPurchasesEnabled ? 'previewFinale' : 'chooseEnding')}
           icon="git-branch-outline" onPress={onFinale} />
       )}
     </PageLayout>
@@ -327,24 +361,25 @@ function SeriesPage({ series, theme, position, planActive, back, onEpisode, onFi
 function Finale({ series, theme, initialEnding, onAccess, onPlans, onClose }: {
   series: Series; theme: Theme; initialEnding?: StoryItem; onAccess: (access: Access) => void; onPlans: () => void; onClose: () => void;
 }) {
+  const { locale, t } = useLanguage();
   const [access, setAccess] = useState<Access | null>(null);
   const [confirmation, setConfirmation] = useState<{ item: StoryItem; quote: Quote } | null>(null);
   const [playback, setPlayback] = useState<{ item: StoryItem; source: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState<StringKey | null>(null);
   const operating = useRef(false);
 
   async function run(task: () => Promise<void>) {
     if (operating.current) return;
     operating.current = true;
     setBusy(true);
-    setMessage('');
+    setMessage(null);
     try {
       await task();
     } catch (error) {
       setMessage(error instanceof Error && error.message === 'pending_purchase'
-        ? 'Another ending purchase is still pending. Check that ending again.'
-        : 'Couldn’t check. Try again.');
+        ? 'endingPending'
+        : 'checkError');
     } finally {
       operating.current = false;
       setBusy(false);
@@ -389,7 +424,7 @@ function Finale({ series, theme, initialEnding, onAccess, onPlans, onClose }: {
       setAccess(result.access);
       onAccess(result.access);
       if (ownsEnding(result.access, item.id)) await play(item);
-      else setMessage('Couldn’t check. Try again.');
+      else setMessage('checkError');
     });
   }
 
@@ -403,24 +438,24 @@ function Finale({ series, theme, initialEnding, onAccess, onPlans, onClose }: {
   const capped = (access?.endings.length ?? 0) >= ENDING_PURCHASE_LIMIT;
   if (playback) return <EndingPlayer series={series} item={playback.item} source={playback.source} theme={theme} onClose={close} />;
   return (
-    <Drawer theme={theme} title={confirmation ? 'Confirm purchase' : 'Choose an ending'} onClose={close}>
-      {!!message && <Text accessibilityRole="alert" style={{ color: theme.color.text, fontSize: theme.type.body }}>{message}</Text>}
-      {busy && <Text accessibilityRole="progressbar" style={{ color: theme.color.muted, fontSize: theme.type.caption }}>Checking…</Text>}
+    <Drawer theme={theme} title={t(confirmation ? 'confirmPurchase' : 'chooseEnding')} onClose={close}>
+      {!!message && <Text accessibilityRole="alert" style={{ color: theme.color.text, fontSize: theme.type.body }}>{t(message)}</Text>}
+      {busy && <Text accessibilityRole="progressbar" style={{ color: theme.color.muted, fontSize: theme.type.caption }}>{t('checking')}</Text>}
       {confirmation ? (
         <>
           <Heading theme={theme}>{confirmation.item.title}</Heading>
-          <Body theme={theme}>One-time charge of {confirmation.quote.price} for this ending.</Body>
-          {previewPurchasesEnabled && <Body theme={theme}>Preview purchase. No charge.</Body>}
-          <Action theme={theme} title={`Confirm ${confirmation.quote.price}`} icon="card-outline" onPress={purchase} />
+          <Body theme={theme}>{t('oneTimeCharge', { price: confirmation.quote.price })}</Body>
+          {previewPurchasesEnabled && <Body theme={theme}>{t('previewPurchase')}</Body>}
+          <Action theme={theme} title={t('confirmPrice', { price: confirmation.quote.price })} icon="card-outline" onPress={purchase} />
         </>
       ) : (
         <>
           <Body theme={theme}>{series.title}</Body>
           {capped && !hasPlan(access) && <>
-            <Body theme={theme}>You’ve bought {ENDING_PURCHASE_LIMIT} endings. More endings require a plan.</Body>
-            <Action theme={theme} title="View plans" icon="card-outline" onPress={onPlans} />
+            <Body theme={theme}>{t('endingLimit', { count: ENDING_PURCHASE_LIMIT })}</Body>
+            <Action theme={theme} title={t('viewPlans')} icon="card-outline" onPress={onPlans} />
           </>}
-          {!!message && <Action theme={theme} title="Check purchases" icon="refresh-outline" disabled={busy}
+          {!!message && <Action theme={theme} title={t('checkPurchases')} icon="refresh-outline" disabled={busy}
             onPress={() => void run(async () => { await refresh(); })} />}
           {series.endings.map((item) => {
             const owned = access && ownsEnding(access, item.id);
@@ -429,16 +464,16 @@ function Finale({ series, theme, initialEnding, onAccess, onPlans, onClose }: {
                 padding: theme.spacing.medium, gap: theme.spacing.small, backgroundColor: theme.color.panel,
                 borderRadius: theme.size.radius,
               }}>
-                <Body theme={theme}>Ending {item.number}</Body>
+                <Body theme={theme}>{t('ending', { number: item.number })}</Body>
                 <Heading theme={theme}>{item.title}</Heading>
-                <Body theme={theme}>{item.synopsis[0]}</Body>
-                <Action theme={theme} title={owned ? 'Watch ending' : capped ? 'Plan required' : 'Buy ending'}
+                <Body theme={theme}>{endingTease(series, item, locale)}</Body>
+                <Action theme={theme} title={t(owned ? 'watchEnding' : capped ? 'planRequired' : 'buyEnding')}
                   icon={owned ? 'play-outline' : capped ? 'lock-closed-outline' : 'card-outline'}
                   testID={`choose-ending-${item.number}`} disabled={busy || !access || (!owned && capped)} onPress={() => choose(item)} />
               </View>
             );
           })}
-          {previewPurchasesEnabled && <Body theme={theme}>Preview ending price {ENDING_PRICE_USD}</Body>}
+          {previewPurchasesEnabled && <Body theme={theme}>{t('previewEndingPrice', { price: ENDING_PRICE_USD })}</Body>}
         </>
       )}
     </Drawer>
@@ -448,23 +483,24 @@ function Finale({ series, theme, initialEnding, onAccess, onPlans, onClose }: {
 function PlanScreen({ theme, access, onAccess, onClose }: {
   theme: Theme; access: Access; onAccess: (access: Access) => void; onClose: () => void;
 }) {
+  const { locale, t } = useLanguage();
   const [confirmation, setConfirmation] = useState<PlanQuote | null>(null);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState<StringKey | null>(null);
   const running = useRef(false);
 
   async function run(task: () => Promise<void>) {
     if (running.current) return;
     running.current = true;
     setBusy(true);
-    setMessage('');
+    setMessage(null);
     try {
       await task();
     } catch (error) {
       const reason = error instanceof Error ? error.message : '';
-      setMessage(reason === 'CREDIT_UNAVAILABLE' ? 'The store couldn’t apply your credit. Try again before subscribing.'
-        : reason === 'pending_purchase' ? 'A purchase is still pending. Check purchases before trying again.'
-        : 'Couldn’t check. Try again.');
+      setMessage(reason === 'CREDIT_UNAVAILABLE' ? 'creditUnavailable'
+        : reason === 'pending_purchase' ? 'purchasePending'
+        : 'checkError');
     } finally {
       running.current = false;
       setBusy(false);
@@ -475,7 +511,7 @@ function PlanScreen({ theme, access, onAccess, onClose }: {
     if (running.current) return;
     if (confirmation) {
       setConfirmation(null);
-      setMessage('');
+      setMessage(null);
     } else onClose();
   }
 
@@ -486,43 +522,43 @@ function PlanScreen({ theme, access, onAccess, onClose }: {
       const result = await billing.buyPlan(confirmation);
       if (result.outcome === 'cancelled') return;
       onAccess(result.access);
-      if (result.outcome === 'checking') setMessage('Couldn’t check. Try again.');
-      else if (!previewPurchasesEnabled) await billing.reminder(result.access, true);
+      if (result.outcome === 'checking') setMessage('checkError');
+      else if (!previewPurchasesEnabled) await billing.reminder(result.access, locale, true);
     });
   }
 
   return (
-    <Drawer theme={theme} title={confirmation ? 'Confirm subscription' : 'KET plans'} onClose={close}>
-      {!!message && <Text accessibilityRole="alert" style={{ color: theme.color.text, fontSize: theme.type.body }}>{message}</Text>}
-      {busy && <Text accessibilityRole="progressbar" style={{ color: theme.color.muted }}>Checking…</Text>}
+    <Drawer theme={theme} title={t(confirmation ? 'confirmSubscription' : 'plans')} onClose={close}>
+      {!!message && <Text accessibilityRole="alert" style={{ color: theme.color.text, fontSize: theme.type.body }}>{t(message)}</Text>}
+      {busy && <Text accessibilityRole="progressbar" style={{ color: theme.color.muted }}>{t('checking')}</Text>}
       {confirmation ? <>
-        <Heading theme={theme}>{confirmation.plan === 'monthly' ? 'Monthly plan' : 'Yearly plan'}</Heading>
-        <Body theme={theme}>You’ll be charged {confirmation.price} today.</Body>
-        <Body theme={theme}>Renews at {confirmation.renewalPrice} every {PLANS[confirmation.plan].term} until you cancel.</Body>
-        <Body theme={theme}>Cancel in Profile before renewal.{!previewPurchasesEnabled && ' Allow notifications to receive renewal reminders.'}</Body>
-        {previewPurchasesEnabled && <Body theme={theme}>Preview subscription. No charge.</Body>}
-        <Action theme={theme} title={`Subscribe · ${confirmation.price}`} icon="card-outline" disabled={busy} onPress={confirm} />
+        <Heading theme={theme}>{t(confirmation.plan === 'monthly' ? 'monthlyPlan' : 'yearlyPlan')}</Heading>
+        <Body theme={theme}>{t('dueToday', { price: confirmation.price })}</Body>
+        <Body theme={theme}>{t(confirmation.plan === 'monthly' ? 'renewsMonthly' : 'renewsYearly', { price: confirmation.renewalPrice })}</Body>
+        <Body theme={theme}>{t('cancelBefore')}{!previewPurchasesEnabled && ` ${t('allowReminders')}`}</Body>
+        {previewPurchasesEnabled && <Body theme={theme}>{t('previewSubscription')}</Body>}
+        <Action theme={theme} title={t('subscribePrice', { price: confirmation.price })} icon="card-outline" disabled={busy} onPress={confirm} />
       </> : hasPlan(access) ? <>
-        <Heading theme={theme}>Plan active</Heading>
-        <Body theme={theme}>Watch every episode and ending without ads.</Body>
-        <Action theme={theme} title="Continue" icon="play-outline" disabled={busy} onPress={close} />
+        <Heading theme={theme}>{t('planActive')}</Heading>
+        <Body theme={theme}>{t('planBenefit')}</Body>
+        <Action theme={theme} title={t('continue')} icon="play-outline" disabled={busy} onPress={close} />
       </> : <>
-        <Body theme={theme}>Watch every episode and ending without ads.</Body>
+        <Body theme={theme}>{t('planBenefit')}</Body>
         {access.creditEligible && <Body theme={theme}>{previewPurchasesEnabled
-          ? `You’ve spent ${priceUSD(PLAN_CREDIT_CENTS).replace('.00', '')}. Your first month is ${priceUSD(PLAN_FIRST_MONTH_CENTS)}.`
-          : 'Check your monthly price to apply your ending credit.'}</Body>}
+          ? t('firstMonthCredit', { spent: priceUSD(PLAN_CREDIT_CENTS).replace('.00', ''), price: priceUSD(PLAN_FIRST_MONTH_CENTS) })
+          : t('checkCredit')}</Body>}
         {(Object.keys(PLANS) as Plan[]).map((plan) => (
           <Action key={plan} theme={theme} testID={`plan-${plan}`}
-            title={`${plan === 'monthly' ? 'Monthly' : 'Yearly'}${previewPurchasesEnabled ? ` · ${priceUSD(PLANS[plan].cents)}/${PLANS[plan].term}` : ''}`}
+            title={t(plan) + (previewPurchasesEnabled ? ` · ${t(plan === 'monthly' ? 'perMonth' : 'perYear', { price: priceUSD(PLANS[plan].cents) })}` : '')}
             icon="card-outline" disabled={busy} onPress={() => void run(async () => setConfirmation(await billing.quotePlan(plan)))} />
         ))}
-        {!!message && <Action theme={theme} title="Check purchases" icon="refresh-outline" disabled={busy}
+        {!!message && <Action theme={theme} title={t('checkPurchases')} icon="refresh-outline" disabled={busy}
           onPress={() => void run(async () => onAccess(await billing.access()))} />}
-        <Action theme={theme} title="Restore purchases" icon="refresh-outline" disabled={busy}
+        <Action theme={theme} title={t('restore')} icon="refresh-outline" disabled={busy}
           onPress={() => void run(async () => {
             const result = await billing.restore();
             onAccess(result);
-            setMessage(hasPlan(result) || result.endings.length ? 'Purchases restored.' : 'No purchases found.');
+            setMessage(hasPlan(result) || result.endings.length ? 'restored' : 'noPurchases');
           })} />
       </>}
     </Drawer>
@@ -532,13 +568,14 @@ function PlanScreen({ theme, access, onAccess, onClose }: {
 function PageLayout({ title, theme, back, children }: {
   title: string; theme: Theme; back?: () => void; children: React.ReactNode;
 }) {
+  const { t } = useLanguage();
   return (
     <SafeAreaView edges={['top']} style={{ flex: 1 }}>
       <View style={[styles.row, {
         justifyContent: 'flex-start', gap: theme.spacing.small, padding: theme.spacing.medium,
         borderBottomWidth: StyleSheet.hairlineWidth, borderColor: theme.color.line,
       }]}>
-        {back && <IconButton icon="arrow-back" label="Back" theme={theme} onPress={back} />}
+        {back && <IconButton icon="arrow-back" label={t('back')} theme={theme} onPress={back} />}
         <Heading theme={theme}>{title}</Heading>
       </View>
       <ScrollView contentContainerStyle={{ padding: theme.spacing.medium, gap: theme.spacing.large }}>
@@ -551,18 +588,19 @@ function PageLayout({ title, theme, back, children }: {
 function Drawer({ title, theme, onClose, children }: {
   title: string; theme: Theme; onClose: () => void; children: React.ReactNode;
 }) {
+  const { t } = useLanguage();
   return (
     <Modal transparent visible animationType="fade" onRequestClose={onClose}>
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'flex-end' }}>
         <Pressable style={[StyleSheet.absoluteFill, { backgroundColor: theme.player.background, opacity: 0.72 }]}
-          accessibilityRole="button" accessibilityLabel="Dismiss" onPress={onClose} />
+          accessibilityRole="button" accessibilityLabel={t('dismiss')} onPress={onClose} />
         <SafeAreaView edges={['bottom']} style={{
           width: '100%', maxWidth: theme.size.maxWidth, backgroundColor: theme.color.surface,
           borderTopLeftRadius: theme.size.radius, borderTopRightRadius: theme.size.radius, maxHeight: '80%',
         }} accessibilityViewIsModal>
           <View style={[styles.row, { padding: theme.spacing.medium, gap: theme.spacing.small }]}>
             <Heading theme={theme}>{title}</Heading>
-            <IconButton icon="close" label="Close" theme={theme} onPress={onClose} />
+            <IconButton icon="close" label={t('close')} theme={theme} onPress={onClose} />
           </View>
           <ScrollView contentContainerStyle={{ padding: theme.spacing.medium, paddingTop: 0, gap: theme.spacing.small }}>
             {children}
@@ -576,6 +614,7 @@ function Drawer({ title, theme, onClose, children }: {
 function EpisodeGrid({ series, theme, current, planActive, onEpisode }: {
   series: Series; theme: Theme; current?: number; planActive: boolean; onEpisode: (number: number) => void;
 }) {
+  const { t } = useLanguage();
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', margin: -theme.spacing.tiny }}>
       {series.episodes.map(({ number }) => {
@@ -584,7 +623,7 @@ function EpisodeGrid({ series, theme, current, planActive, onEpisode }: {
         const color = selected ? theme.color.onAccent : theme.color.text;
         return (
           <View key={number} style={{ flexBasis: '20%', padding: theme.spacing.tiny }}>
-            <Pressable accessibilityRole="button" accessibilityLabel={`Episode ${number}${locked ? ', locked' : ''}`}
+            <Pressable accessibilityRole="button" accessibilityLabel={t(locked ? 'lockedEpisode' : 'episode', { number })}
               accessibilityState={{ selected }} testID={`episode-${number}`} onPress={() => onEpisode(number)}
               style={({ pressed }) => ({
                 minHeight: theme.size.hit, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
@@ -604,6 +643,7 @@ function EpisodeGrid({ series, theme, current, planActive, onEpisode }: {
 function SeriesLink({ series, detail, theme, onPress }: {
   series: Series; detail?: string; theme: Theme; onPress: () => void;
 }) {
+  const { locale } = useLanguage();
   const colors = posterColors[series.id as keyof typeof posterColors];
   return (
     <Pressable accessibilityRole="button" onPress={onPress} testID={`series-${series.id}`}
@@ -620,7 +660,7 @@ function SeriesLink({ series, detail, theme, onPress }: {
       </View>
       <View style={{ flex: 1, paddingVertical: theme.spacing.small, gap: theme.spacing.tiny }}>
         <Text style={{ color: theme.color.text, fontWeight: theme.weight.bold, fontSize: theme.type.body }}>{series.title}</Text>
-        <Body theme={theme}>{detail ?? series.hook}</Body>
+        <Body theme={theme}>{detail ?? seriesHook(series, locale)}</Body>
       </View>
       <Ionicons name="chevron-forward" color={theme.color.muted} size={theme.size.icon}
         style={{ marginEnd: theme.spacing.small }} />

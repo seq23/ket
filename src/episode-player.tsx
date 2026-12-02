@@ -6,8 +6,11 @@ import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { AppState, Modal, PanResponder, Platform, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { captureRef, releaseCapture } from 'react-native-view-shot';
-import { FREE_EPISODES, PLACEHOLDER_LABEL, type StoryItem, type Series } from './catalog';
+import { FREE_EPISODES, type StoryItem, type Series } from './catalog';
+import { seriesHook } from './catalog-copy';
+import { useLanguage } from './language';
 import { FREE_MEDIA } from './preview-media';
+import type { StringKey } from './strings';
 import type { Theme } from './theme';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
@@ -58,6 +61,7 @@ function Clip({
   captions: boolean; theme: Theme; onProgress: (seconds: number) => void;
   onPlaying: (playing: boolean) => void; onEnded: () => void;
 }) {
+  const { locale, t } = useLanguage();
   const player = useVideoPlayer(source, (instance) => {
     // Browsers permit automatic playback of muted media.
     instance.muted = Platform.OS === 'web';
@@ -91,10 +95,11 @@ function Clip({
   }, [active, item.durationSeconds, player, shouldPlay, status]);
 
   useEffect(() => {
-    if (availableSubtitleTracks?.length) {
-      player.subtitleTrack = captions ? availableSubtitleTracks[0] : null;
-    }
-  }, [availableSubtitleTracks, captions, player]);
+    if (!availableSubtitleTracks?.length) return;
+    player.subtitleTrack = captions
+      ? availableSubtitleTracks.find(({ language }) => language.toLowerCase().split('-')[0] === locale) ?? null
+      : null;
+  }, [availableSubtitleTracks, captions, locale, player]);
 
   useEventListener(player, 'timeUpdate', ({ currentTime }) => {
     if (active && didSeek.current) onProgress(currentTime);
@@ -127,7 +132,7 @@ function Clip({
           padding: theme.spacing.large,
         }]}>
           <Text accessibilityRole="alert" style={{ color: theme.player.text, fontSize: theme.type.body }}>
-            This video couldn’t play.
+            {t('videoError')}
           </Text>
         </View>
       )}
@@ -156,12 +161,13 @@ type Props = {
 export function EpisodePlayer({
   series, episode, resumeAt, active, mediaReady, protectedMedia, saved, theme, onRemember, onEpisode, onBrowse, onSeries, onEpisodes, onSave, onFinale,
 }: Props) {
+  const { locale, t } = useLanguage();
   const [pausedEpisode, setPausedEpisode] = useState<string | null>(null);
   const [captions, setCaptions] = useState(true);
   const [playingEpisode, setPlayingEpisode] = useState<string | null>(null);
   const [position, setPosition] = useState({ id: episode.id, seconds: resumeAt });
   const [foreground, setForeground] = useState(true);
-  const [shareStatus, setShareStatus] = useState('');
+  const [shareStatus, setShareStatus] = useState<StringKey | null>(null);
   const remembered = useRef({ id: episode.id, seconds: Math.floor(resumeAt) });
 
   useEffect(() => {
@@ -199,11 +205,11 @@ export function EpisodePlayer({
   }
 
   async function shareEpisode() {
-    const message = `${series.title} · Episode ${episode.number}\n${series.hook}`;
+    const message = `${series.title} · ${t('episode', { number: episode.number })}\n${seriesHook(series, locale)}`;
     try {
-      setShareStatus(await shareText(message) === 'copied' ? 'Episode details copied' : '');
+      setShareStatus(await shareText(message) === 'copied' ? 'episodeCopied' : null);
     } catch (error) {
-      if (!shareWasCancelled(error)) setShareStatus('Couldn’t share this episode.');
+      if (!shareWasCancelled(error)) setShareStatus('episodeShareError');
     }
   }
 
@@ -237,7 +243,7 @@ export function EpisodePlayer({
         <Pressable
           style={StyleSheet.absoluteFill}
           accessibilityRole="button"
-          accessibilityLabel={playing ? 'Pause episode' : 'Play episode'}
+          accessibilityLabel={t(playing ? 'pauseEpisode' : 'playEpisode')}
           onPress={() => {
             setPausedEpisode(playing ? episode.id : null);
           }}
@@ -253,9 +259,9 @@ export function EpisodePlayer({
             backgroundColor: pressed ? theme.player.line : theme.player.control,
           }]}>
           <Ionicons name="layers-outline" size={theme.size.icon} color={theme.player.text} />
-          <Text style={playerText}>Browse series</Text>
+          <Text style={playerText}>{t('browseSeries')}</Text>
         </Pressable>
-        <IconButton icon="list-outline" label="Episodes" theme={theme} onPress={onEpisodes} testID="open-episodes" />
+        <IconButton icon="list-outline" label={t('episodes')} theme={theme} onPress={onEpisodes} testID="open-episodes" />
       </View>
 
       <View style={{ flex: 1, pointerEvents: 'none', justifyContent: 'center', alignItems: 'center' }}>
@@ -273,11 +279,11 @@ export function EpisodePlayer({
         <View style={[styles.row, { gap: theme.spacing.small }]}>
           <Text style={{
             color: theme.player.accent, fontSize: theme.type.label, fontWeight: theme.weight.bold,
-          }} testID="episode-count">Episode {episode.number} of {series.episodes.length}</Text>
+          }} testID="episode-count">{t('episodeCount', { number: episode.number, total: series.episodes.length })}</Text>
           <View style={[styles.row, { gap: theme.spacing.small }]}>
-            <IconButton icon={saved ? 'heart' : 'heart-outline'} label={saved ? 'Remove saved series' : 'Save series'}
+            <IconButton icon={saved ? 'heart' : 'heart-outline'} label={t(saved ? 'removeSavedSeries' : 'saveSeries')}
               theme={theme} onPress={onSave} selected={saved} testID="save-series" />
-            <IconButton icon="share-outline" label="Share episode" theme={theme} onPress={() => void shareEpisode()} />
+            <IconButton icon="share-outline" label={t('shareEpisode')} theme={theme} onPress={() => void shareEpisode()} />
           </View>
         </View>
         <Pressable onPress={onSeries} accessibilityRole="button" testID="open-series"
@@ -287,23 +293,23 @@ export function EpisodePlayer({
           </Text>
         </Pressable>
         <Text style={[playerText, { color: theme.player.muted }]}>{episode.title}</Text>
-        <Text style={[playerText, { color: theme.player.muted, fontSize: theme.type.label }]}>{PLACEHOLDER_LABEL}</Text>
-        {!!shareStatus && <Text accessibilityLiveRegion="polite" style={playerText}>{shareStatus}</Text>}
+        <Text style={[playerText, { color: theme.player.muted, fontSize: theme.type.label }]}>{t('placeholder')}</Text>
+        {shareStatus && <Text accessibilityLiveRegion="polite" style={playerText}>{t(shareStatus)}</Text>}
         <View style={{
           backgroundColor: theme.player.line, height: theme.size.progress, marginTop: theme.spacing.tiny,
-        }} accessibilityRole="progressbar" accessibilityLabel="Episode progress"
+        }} accessibilityRole="progressbar" accessibilityLabel={t('episodeProgress')}
           accessibilityValue={{ min: 0, max: episode.durationSeconds, now: Math.floor(elapsed) }}>
           <View style={{ width: `${elapsed / episode.durationSeconds * 100}%`, height: '100%', backgroundColor: theme.player.accent }} />
         </View>
         <View style={styles.row}>
-          <IconButton icon="chevron-down" label="Previous episode" theme={theme} testID="previous-episode" disabled={!previous}
+          <IconButton icon="chevron-down" label={t('previousEpisode')} theme={theme} testID="previous-episode" disabled={!previous}
             onPress={() => previous && onEpisode(previous)} />
-          <IconButton icon="text-outline" label={captions ? 'Turn subtitles off' : 'Turn subtitles on'} theme={theme}
+          <IconButton icon="text-outline" label={t(captions ? 'captionsOff' : 'captionsOn')} theme={theme}
             onPress={() => setCaptions(!captions)} selected={captions} />
           {finaleReached
-            ? <IconButton icon="git-branch-outline" label="Choose an ending" theme={theme} onPress={onFinale} />
+            ? <IconButton icon="git-branch-outline" label={t('chooseEnding')} theme={theme} onPress={onFinale} />
             : <IconButton icon={next && next > FREE_EPISODES ? 'lock-closed-outline' : 'chevron-up'}
-                label="Next episode" theme={theme} testID="next-episode" disabled={!next} onPress={() => next && onEpisode(next)} />}
+                label={t('nextEpisode')} theme={theme} testID="next-episode" disabled={!next} onPress={() => next && onEpisode(next)} />}
         </View>
       </View>
     </View>
@@ -313,6 +319,7 @@ export function EpisodePlayer({
 export function EndingPlayer({ series, item, source, theme, onClose }: {
   series: Series; item: StoryItem; source: string; theme: Theme; onClose: () => void;
 }) {
+  const { t } = useLanguage();
   const [playing, setPlaying] = useState(true);
   const [showShareCard, setShowShareCard] = useState(false);
 
@@ -330,18 +337,18 @@ export function EndingPlayer({ series, item, source, theme, onClose }: {
           {showShareCard ? <EndingShareCard series={series} ending={item.number} theme={theme} onClose={close} /> : (
             <>
               <View style={{ alignItems: 'flex-end', padding: theme.spacing.medium }}>
-                <IconButton icon="close" label="Close ending" theme={theme} onPress={close} />
+                <IconButton icon="close" label={t('closeEnding')} theme={theme} onPress={close} />
               </View>
               <View style={[styles.row, { padding: theme.spacing.medium, gap: theme.spacing.small, backgroundColor: theme.player.chrome }]}>
                 <View style={{ flex: 1, gap: theme.spacing.tiny }}>
                   <Text accessibilityRole="header" style={{ color: theme.player.text, fontSize: theme.type.heading, fontWeight: theme.weight.bold }}>
                     {item.title}
                   </Text>
-                  <Text style={{ color: theme.player.muted, fontSize: theme.type.caption }}>{PLACEHOLDER_LABEL}</Text>
+                  <Text style={{ color: theme.player.muted, fontSize: theme.type.caption }}>{t('placeholder')}</Text>
                 </View>
-                <IconButton icon={playing ? 'pause' : 'play'} label={playing ? 'Pause ending' : 'Play ending'}
+                <IconButton icon={playing ? 'pause' : 'play'} label={t(playing ? 'pauseEnding' : 'playEnding')}
                   theme={theme} onPress={() => setPlaying(!playing)} />
-                <IconButton icon="share-outline" label="Share ending" theme={theme} onPress={() => setShowShareCard(true)} />
+                <IconButton icon="share-outline" label={t('shareEnding')} theme={theme} onPress={() => setShowShareCard(true)} />
               </View>
             </>
           )}
@@ -354,30 +361,31 @@ export function EndingPlayer({ series, item, source, theme, onClose }: {
 function EndingShareCard({ series, ending, theme, onClose }: {
   series: Series; ending: number; theme: Theme; onClose: () => void;
 }) {
+  const { t } = useLanguage();
   const card = useRef<ComponentRef<typeof View>>(null);
   const sharing = useRef(false);
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState('');
-  const prompt = `I picked ending ${ending}. Which one would you pick?`;
+  const [status, setStatus] = useState<StringKey | null>(null);
+  const prompt = t('sharePrompt', { number: ending });
   const canShareText = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
-  const action = Platform.OS === 'web' ? (canShareText ? 'Share message' : 'Copy message') : 'Share card';
+  const action = Platform.OS === 'web' ? (canShareText ? 'shareMessage' : 'copyMessage') : 'shareCard';
 
   async function shareEnding() {
     if (sharing.current) return;
     sharing.current = true;
     setBusy(true);
-    setStatus('');
+    setStatus(null);
     let image: string | undefined;
     try {
       if (Platform.OS === 'web') {
-        if (await shareText(`${series.title}\n${prompt}`) === 'copied') setStatus('Ending message copied.');
+        if (await shareText(`${series.title}\n${prompt}`) === 'copied') setStatus('endingCopied');
       } else {
         if (!card.current) throw new Error('Share card is unavailable');
         image = await captureRef(card.current, { format: 'png', result: 'tmpfile' });
         await shareAsync(image, { mimeType: 'image/png', UTI: 'public.png' });
       }
     } catch (error) {
-      if (!shareWasCancelled(error)) setStatus('Couldn’t share this ending. Try again.');
+      if (!shareWasCancelled(error)) setStatus('endingShareError');
     } finally {
       if (image) releaseCapture(image);
       sharing.current = false;
@@ -389,9 +397,9 @@ function EndingShareCard({ series, ending, theme, onClose }: {
     <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, padding: theme.spacing.medium, gap: theme.spacing.medium }}>
       <View style={styles.row}>
         <Text accessibilityRole="header" style={{ color: theme.player.text, fontSize: theme.type.heading, fontWeight: theme.weight.bold }}>
-          Share ending
+          {t('shareEnding')}
         </Text>
-        <IconButton icon="close" label="Close share card" theme={theme} disabled={busy} onPress={onClose} />
+        <IconButton icon="close" label={t('closeShareCard')} theme={theme} disabled={busy} onPress={onClose} />
       </View>
       <View style={{ flex: 1, justifyContent: 'center', gap: theme.spacing.medium }}>
         <View ref={card} collapsable={false} testID="ending-share-card" style={{
@@ -406,9 +414,9 @@ function EndingShareCard({ series, ending, theme, onClose }: {
             minHeight: theme.size.hit, padding: theme.spacing.small, alignItems: 'center', justifyContent: 'center',
             backgroundColor: pressed || busy ? theme.player.muted : theme.player.accent, borderRadius: theme.size.radius,
           })}>
-          <Text style={{ color: theme.player.background, fontSize: theme.type.body, fontWeight: theme.weight.semibold }}>{action}</Text>
+          <Text style={{ color: theme.player.background, fontSize: theme.type.body, fontWeight: theme.weight.semibold }}>{t(action)}</Text>
         </Pressable>
-        {!!status && <Text accessibilityLiveRegion="polite" style={{ color: theme.player.text, fontSize: theme.type.caption }}>{status}</Text>}
+        {status && <Text accessibilityLiveRegion="polite" style={{ color: theme.player.text, fontSize: theme.type.caption }}>{t(status)}</Text>}
       </View>
     </ScrollView>
   );

@@ -89,6 +89,56 @@
         { "id": "yearly-reminder", "tapId": "plan-yearly", "see": "Renews at $39.99 every year until you cancel." },
         { "id": "subscribe", "tap": "Subscribe · $39.99", "see": "Plan active" }
       ]
+    },
+    {
+      "name": "language-portuguese-and-persistence",
+      "start": "/",
+      "locale": "pt-BR",
+      "steps": [
+        { "id": "device-language", "see": "Episódio 1 de 20", "media": "playing" },
+        { "id": "profile", "tapRole": { "role": "tab", "name": "Perfil" }, "see": "Usar o idioma do dispositivo" },
+        { "id": "switch-to-english", "tapId": "language-en", "see": "Use device language" },
+        { "id": "remember-override", "reload": true, "see": "Episode 1 of 20", "media": "playing" },
+        { "id": "return-to-settings", "tapRole": { "role": "tab", "name": "Profile" }, "see": "Use device language" },
+        { "id": "use-device-again", "tapId": "language-device", "see": "Usar o idioma do dispositivo" },
+        { "id": "remember-device-default", "reload": true, "see": "Episódio 1 de 20", "media": "playing" }
+      ]
+    },
+    {
+      "name": "language-french-finale-and-share",
+      "start": "/",
+      "locale": "fr-FR",
+      "steps": [
+        { "id": "french-player", "see": "Épisode 1 sur 20", "media": "playing" },
+        { "id": "series", "tapId": "open-series", "see": "Une infirmière de Lagos épouse un homme de Houston dont la famille a déjà imaginé l’avenir sans elle." },
+        { "id": "finale", "tap": "Aperçu du dénouement", "see": "Choisir une fin" },
+        { "id": "confirmation", "tapId": "choose-ending-2", "see": "Paiement unique de $0.99 pour cette fin." },
+        { "id": "ending-playback", "tap": "Confirmer $0.99", "seeId": "ending-player", "media": "playing" },
+        { "id": "share", "tapRole": { "role": "button", "name": "Partager la fin" }, "see": "J’ai choisi la fin 2. Et toi, laquelle choisirais-tu ?" }
+      ]
+    },
+    {
+      "name": "language-spanish-plan",
+      "start": "/",
+      "locale": "es-MX",
+      "steps": [
+        { "id": "spanish-player", "see": "Episodio 1 de 20", "media": "playing" },
+        { "id": "profile", "tapRole": { "role": "tab", "name": "Perfil" }, "see": "Ver planes" },
+        { "id": "plans", "tap": "Ver planes", "see": "Planes de KET" },
+        { "id": "monthly-confirmation", "tapId": "plan-monthly", "see": "Se renueva por $4.99 al mes hasta que canceles." }
+      ]
+    },
+    {
+      "name": "language-fallback-and-chinese",
+      "start": "/",
+      "locale": "de-DE",
+      "steps": [
+        { "id": "english-fallback", "see": "Episode 1 of 20", "media": "playing" },
+        { "id": "profile", "tapRole": { "role": "tab", "name": "Profile" }, "see": "Use device language" },
+        { "id": "simplified-chinese", "tapId": "language-zh", "see": "跟随设备语言" },
+        { "id": "chinese-player", "tapRole": { "role": "tab", "name": "为你推荐" }, "see": "第 1 集，共 20 集", "media": "playing" },
+        { "id": "episodes", "tapId": "open-episodes", "see": "分集", "seeId": "episode-6" }
+      ]
     }
   ]
 }

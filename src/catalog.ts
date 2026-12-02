@@ -11,8 +11,8 @@ export const PLACEHOLDER_LABEL = 'Placeholder — episode not filmed yet';
 export const LOCALES = ['en', 'pt', 'fr', 'es', 'zh'] as const;
 export const LANES = ['Romance', 'Royalty', 'Triumph', 'Black Joy', 'Black Wealth', 'Faith'] as const;
 
-type Locale = (typeof LOCALES)[number];
-type Lane = (typeof LANES)[number];
+export type Locale = (typeof LOCALES)[number];
+export type Lane = (typeof LANES)[number];
 type StoryBeat = readonly [title: string, setup: string, turn: string];
 
 type SeriesDraft = {
