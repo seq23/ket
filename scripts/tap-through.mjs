@@ -30,6 +30,7 @@ const flow = JSON.parse(await readFile(new URL('../tap-through.json', import.met
 assert.ok(flow.journeys.length, 'Configure at least one tap-through journey');
 
 const browser = await chromium.launch();
+const failures = [];
 try {
   for (const width of [320, 390]) {
     for (const colorScheme of ['light', 'dark']) {
@@ -116,8 +117,9 @@ try {
           console.log(`PASS ${journey.name} at ${width}px ${colorScheme}`);
         } catch (error) {
           await page.screenshot({ path: join(path, 'failure.png') }).catch(() => {});
-          console.error(`FAIL ${journey.name}/${stepId ?? 'load'} at ${width}px ${colorScheme}`, errors);
-          throw error;
+          const location = `${journey.name}/${stepId ?? 'load'} at ${width}px ${colorScheme}`;
+          console.error(`FAIL ${location}`, errors, error.message);
+          failures.push(location);
         } finally {
           await context.close();
         }
@@ -127,3 +129,4 @@ try {
 } finally {
   await browser.close();
 }
+assert.equal(failures.length, 0, `Failed journeys: ${failures.join(', ')}`);
