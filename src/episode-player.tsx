@@ -174,14 +174,18 @@ export function EpisodePlayer({
   const previous = episode.number > 1 ? episode.number - 1 : null;
   const next = episode.number < series.episodes.length ? episode.number + 1 : null;
   const finaleReached = next === null && (position.id === episode.id ? position.seconds : resumeAt) >= episode.durationSeconds;
-  const controls = useRef({ episodeId: episode.id, previous, next, onEpisode });
-  controls.current = { episodeId: episode.id, previous, next, onEpisode };
-  const swipe = useMemo(() => PanResponder.create({
+  function togglePlayback() {
+    setPausedEpisode((paused) => paused === episode.id ? null : episode.id);
+  }
+
+  const controls = useRef({ togglePlayback, previous, next, onEpisode });
+  controls.current = { togglePlayback, previous, next, onEpisode };
+  const gestures = useMemo(() => PanResponder.create({
     onStartShouldSetPanResponderCapture: () => true,
     onPanResponderRelease: (_, { dx, dy }) => {
-      const { episodeId, previous, next, onEpisode } = controls.current;
+      const { togglePlayback, previous, next, onEpisode } = controls.current;
       if (Math.hypot(dx, dy) < 12) {
-        setPausedEpisode((paused) => paused === episodeId ? null : episodeId);
+        togglePlayback();
       } else if (Math.abs(dy) > Math.abs(dx)) {
         if (dy < -38 && next) onEpisode(next);
         if (dy > 38 && previous) onEpisode(previous);
@@ -233,20 +237,24 @@ export function EpisodePlayer({
         );
       })}
       <View
-        {...swipe.panHandlers}
+        {...gestures.panHandlers}
+        accessible
+        accessibilityRole="button"
+        accessibilityLabel={t(wantsPlay ? 'pauseEpisode' : 'playEpisode')}
+        accessibilityActions={[{ name: 'activate' }]}
+        onAccessibilityAction={({ nativeEvent }) => {
+          if (nativeEvent.actionName === 'activate') togglePlayback();
+        }}
+        tabIndex={0}
+        onKeyDown={Platform.OS === 'web' ? (event) => {
+          const { key, repeat } = event.nativeEvent;
+          if (key !== 'Enter' && key !== ' ') return;
+          event.preventDefault();
+          if (!repeat) togglePlayback();
+        } : undefined}
         style={[StyleSheet.absoluteFill, Platform.OS === 'web' ? ({ touchAction: 'none' } as object) : null]}
-        testID="swipe-surface"
-      >
-        <Pressable
-          style={StyleSheet.absoluteFill}
-          accessibilityRole="button"
-          accessibilityLabel={t(wantsPlay ? 'pauseEpisode' : 'playEpisode')}
-          onPress={() => {
-            setPausedEpisode((paused) => paused === episode.id ? null : episode.id);
-          }}
-          testID="playback-toggle"
-        />
-      </View>
+        testID="playback-toggle"
+      />
 
       <View style={[styles.row, { padding: theme.spacing.medium, gap: theme.spacing.small }]}>
         <Pressable onPress={onBrowse} accessibilityRole="button" testID="browse-series"
@@ -264,8 +272,8 @@ export function EpisodePlayer({
       <View style={{ flex: 1, pointerEvents: 'none', justifyContent: 'center', alignItems: 'center' }}>
         {ready && pausedEpisode === episode.id && (
           <View style={{
-            marginTop: theme.spacing.section * 3, backgroundColor: theme.player.control,
-            borderRadius: theme.size.hit, padding: theme.spacing.small,
+            pointerEvents: 'none', marginTop: theme.spacing.section * 3,
+            backgroundColor: theme.player.control, borderRadius: theme.size.hit, padding: theme.spacing.small,
           }}>
             <Ionicons name="play" color={theme.player.text} size={theme.size.icon} />
           </View>

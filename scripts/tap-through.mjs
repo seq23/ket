@@ -8,7 +8,7 @@ const output = 'tap-artifacts';
 const timeout = 15_000;
 
 async function swipe(page, context, direction) {
-  const surface = await page.getByTestId('swipe-surface').boundingBox();
+  const surface = await page.getByTestId('playback-toggle').boundingBox();
   assert.ok(surface, 'Swipe surface is visible');
   const x = Math.round(surface.x + surface.width * 0.46);
   const start = Math.round(surface.y + surface.height * 0.52);
