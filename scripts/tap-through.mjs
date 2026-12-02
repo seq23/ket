@@ -63,6 +63,7 @@ try {
           const response = await page.goto(new URL(journey.start, origin).href);
           assert.ok(response?.ok(), `Failed to load ${journey.start}`);
           for (const step of journey.steps) {
+            const started = performance.now();
             if (step.tap) await page.getByText(step.tap, { exact: true }).tap({ timeout });
             if (step.tapId) await page.getByTestId(step.tapId).tap({ timeout });
             if (step.reload) await page.reload();
@@ -78,7 +79,6 @@ try {
             }
             if (step.shelves) assert.equal(await page.getByTestId('lane-shelf').count(), step.shelves);
             if (step.media) {
-              const started = performance.now();
               await page.waitForFunction(({ state, seconds }) => {
                 const video = document.querySelector('[data-testid="active-clip"] video');
                 if (!video) return false;
@@ -86,7 +86,7 @@ try {
                   : !video.paused && video.readyState >= 2 && video.currentTime >= seconds;
               }, { state: step.media, seconds: step.seconds ?? 0.05 }, { timeout });
               if (step.swipe && step.media === 'playing') {
-                console.log(`MEDIA ${step.id} at ${width}px ${colorScheme} in ${Math.round(performance.now() - started)} ms after swipe and screen assertion`);
+                console.log(`MEDIA ${step.id} at ${width}px ${colorScheme} in ${Math.round(performance.now() - started)} ms from swipe to playback`);
               }
             }
             const fits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);

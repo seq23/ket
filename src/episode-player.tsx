@@ -122,6 +122,7 @@ type Props = {
   episode: StoryItem;
   resumeAt: number;
   active: boolean;
+  mediaReady: boolean;
   saved: boolean;
   theme: Theme;
   onRemember: (seconds: number) => void;
@@ -133,7 +134,7 @@ type Props = {
 };
 
 export function EpisodePlayer({
-  series, episode, resumeAt, active, saved, theme, onRemember, onEpisode, onBrowse, onSeries, onEpisodes, onSave,
+  series, episode, resumeAt, active, mediaReady, saved, theme, onRemember, onEpisode, onBrowse, onSeries, onEpisodes, onSave,
 }: Props) {
   const [pausedEpisode, setPausedEpisode] = useState<string | null>(null);
   const [captions, setCaptions] = useState(true);
@@ -197,7 +198,8 @@ export function EpisodePlayer({
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.player.background }} testID="episode-player">
-      {queued.map((item) => {
+      {/* Attach media after hydration so the browser player hears the initial canplay event. */}
+      {mediaReady && queued.map((item) => {
         const source = FREE_MEDIA[item.id];
         return source === undefined ? null : (
           <Clip key={item.id} item={item} source={source} active={item.id === episode.id}

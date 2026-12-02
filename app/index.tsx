@@ -58,7 +58,8 @@ export default function Home() {
             <SafeAreaView style={{ flex: 1, backgroundColor: theme.player.background }} edges={['top']}>
               <EpisodePlayer
                 key={series.id} series={series} episode={series.episodes[episode - 1]} resumeAt={resumeAt}
-                theme={theme} active={history !== null && !sheet && !locked} saved={history?.saved.includes(series.id) ?? false}
+                theme={theme} mediaReady={history !== null} active={history !== null && !sheet && !locked}
+                saved={history?.saved.includes(series.id) ?? false}
                 onRemember={(seconds) => remember(series.id, { episode, seconds })}
                 onEpisode={(number) => openEpisode(series, number)}
                 onBrowse={() => setPage({ kind: 'browse' })}
