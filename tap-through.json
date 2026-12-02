@@ -3,7 +3,8 @@
   "nativeOnly": {
     "storeCheckoutAndRestore": "The web review uses a browser-local adapter. Sandbox provider verification is tested separately.",
     "subscriptionManagement": "The web review turns off simulated renewal. Device store settings require a native sandbox account.",
-    "renewalReminder": "The web review cannot schedule a device notification. The reminder date is based on the verified upcoming expiry."
+    "renewalReminder": "The web review cannot schedule a device notification. The reminder date is based on the verified upcoming expiry.",
+    "endingShare": "The web review copies the ending message. On iOS and Android the share sheet receives the card as an image."
   },
   "journeys": [
     {
@@ -40,7 +41,11 @@
         { "id": "series", "tapId": "open-series", "see": "A Lagos nurse marries into a Houston family that has already planned a future without her." },
         { "id": "finale", "tap": "Preview finale", "see": "Choose an ending", "seeId": "ending-3" },
         { "id": "confirmation", "tapId": "choose-ending-2", "see": "One-time charge of $0.99 for this ending." },
-        { "id": "ending-playback", "tap": "Confirm $0.99", "seeId": "ending-player", "media": "playing" }
+        { "id": "ending-playback", "tap": "Confirm $0.99", "seeId": "ending-player", "media": "playing" },
+        { "id": "opening-share-card", "tapRole": { "role": "button", "name": "Share ending" }, "see": "I picked ending 2. Which one would you pick?", "seeId": "ending-share-card" },
+        { "id": "share-unavailable", "tapId": "send-ending-card", "clipboardDenied": true, "see": "Couldn’t share this ending. Try again." },
+        { "id": "copy-ending-card", "tapId": "send-ending-card", "clipboard": "Lagos to Houston\nI picked ending 2. Which one would you pick?", "see": "Ending message copied." },
+        { "id": "resume-ending", "tapRole": { "role": "button", "name": "Close share card" }, "see": "Two City Keys", "media": "playing" }
       ]
     },
     {

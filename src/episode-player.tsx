@@ -1,14 +1,31 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEvent, useEventListener } from 'expo';
+import { shareAsync } from 'expo-sharing'; // Copied from: keepmyproof src/native/files.ts @ 7155163
 import { useVideoPlayer, VideoView, type VideoSource } from 'expo-video';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Modal, PanResponder, Platform, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { AppState, Modal, PanResponder, Platform, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { captureRef, releaseCapture } from 'react-native-view-shot';
 import { FREE_EPISODES, PLACEHOLDER_LABEL, type StoryItem, type Series } from './catalog';
 import { FREE_MEDIA } from './preview-media';
 import type { Theme } from './theme';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
+
+async function shareText(message: string) {
+  if (Platform.OS !== 'web') {
+    await Share.share({ message });
+  } else if (typeof navigator.share === 'function') {
+    await navigator.share({ text: message });
+  } else {
+    await navigator.clipboard.writeText(message);
+    return 'copied';
+  }
+}
+
+function shareWasCancelled(error: unknown) {
+  return error instanceof Error && error.name === 'AbortError';
+}
 
 export function IconButton({
   icon, label, theme, onPress, selected, disabled = false, testID,
@@ -184,16 +201,9 @@ export function EpisodePlayer({
   async function shareEpisode() {
     const message = `${series.title} · Episode ${episode.number}\n${series.hook}`;
     try {
-      if (Platform.OS !== 'web') {
-        await Share.share({ message });
-      } else if (navigator.share) {
-        await navigator.share({ text: message });
-      } else {
-        await navigator.clipboard.writeText(message);
-        setShareStatus('Episode details copied');
-      }
+      setShareStatus(await shareText(message) === 'copied' ? 'Episode details copied' : '');
     } catch (error) {
-      if (!(error instanceof Error && error.name === 'AbortError')) setShareStatus('Couldn’t share this episode.');
+      if (!shareWasCancelled(error)) setShareStatus('Couldn’t share this episode.');
     }
   }
 
@@ -300,30 +310,107 @@ export function EpisodePlayer({
   );
 }
 
-export function EndingPlayer({ item, source, theme, onClose }: { item: StoryItem; source: string; theme: Theme; onClose: () => void }) {
+export function EndingPlayer({ series, item, source, theme, onClose }: {
+  series: Series; item: StoryItem; source: string; theme: Theme; onClose: () => void;
+}) {
   const [playing, setPlaying] = useState(true);
+  const [showShareCard, setShowShareCard] = useState(false);
+
+  function close() {
+    if (showShareCard) setShowShareCard(false);
+    else onClose();
+  }
+
   return (
-    <Modal visible animationType="fade" onRequestClose={onClose}>
+    <Modal visible animationType="fade" onRequestClose={close}>
       <SafeAreaView style={{ flex: 1, alignItems: 'center', backgroundColor: theme.player.background }} accessibilityViewIsModal>
         <View style={{ flex: 1, width: '100%', maxWidth: theme.size.maxWidth, justifyContent: 'space-between' }} testID="ending-player">
-          <Clip item={item} source={source} active shouldPlay={playing} seekTo={0} captions theme={theme}
+          <Clip item={item} source={source} active={!showShareCard} shouldPlay={playing && !showShareCard} seekTo={0} captions theme={theme}
             onProgress={() => {}} onPlaying={() => {}} onEnded={() => setPlaying(false)} />
-          <View style={{ alignItems: 'flex-end', padding: theme.spacing.medium }}>
-            <IconButton icon="close" label="Close ending" theme={theme} onPress={onClose} />
-          </View>
-          <View style={[styles.row, { padding: theme.spacing.medium, gap: theme.spacing.medium, backgroundColor: theme.player.chrome }]}>
-            <View style={{ flex: 1, gap: theme.spacing.tiny }}>
-              <Text accessibilityRole="header" style={{ color: theme.player.text, fontSize: theme.type.heading, fontWeight: theme.weight.bold }}>
-                {item.title}
-              </Text>
-              <Text style={{ color: theme.player.muted, fontSize: theme.type.caption }}>{PLACEHOLDER_LABEL}</Text>
-            </View>
-            <IconButton icon={playing ? 'pause' : 'play'} label={playing ? 'Pause ending' : 'Play ending'}
-              theme={theme} onPress={() => setPlaying(!playing)} />
-          </View>
+          {showShareCard ? <EndingShareCard series={series} ending={item.number} theme={theme} onClose={close} /> : (
+            <>
+              <View style={{ alignItems: 'flex-end', padding: theme.spacing.medium }}>
+                <IconButton icon="close" label="Close ending" theme={theme} onPress={close} />
+              </View>
+              <View style={[styles.row, { padding: theme.spacing.medium, gap: theme.spacing.small, backgroundColor: theme.player.chrome }]}>
+                <View style={{ flex: 1, gap: theme.spacing.tiny }}>
+                  <Text accessibilityRole="header" style={{ color: theme.player.text, fontSize: theme.type.heading, fontWeight: theme.weight.bold }}>
+                    {item.title}
+                  </Text>
+                  <Text style={{ color: theme.player.muted, fontSize: theme.type.caption }}>{PLACEHOLDER_LABEL}</Text>
+                </View>
+                <IconButton icon={playing ? 'pause' : 'play'} label={playing ? 'Pause ending' : 'Play ending'}
+                  theme={theme} onPress={() => setPlaying(!playing)} />
+                <IconButton icon="share-outline" label="Share ending" theme={theme} onPress={() => setShowShareCard(true)} />
+              </View>
+            </>
+          )}
         </View>
       </SafeAreaView>
     </Modal>
+  );
+}
+
+function EndingShareCard({ series, ending, theme, onClose }: {
+  series: Series; ending: number; theme: Theme; onClose: () => void;
+}) {
+  const card = useRef<ComponentRef<typeof View>>(null);
+  const sharing = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState('');
+  const prompt = `I picked ending ${ending}. Which one would you pick?`;
+  const canShareText = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+  const action = Platform.OS === 'web' ? (canShareText ? 'Share message' : 'Copy message') : 'Share card';
+
+  async function shareEnding() {
+    if (sharing.current) return;
+    sharing.current = true;
+    setBusy(true);
+    setStatus('');
+    let image: string | undefined;
+    try {
+      if (Platform.OS === 'web') {
+        if (await shareText(`${series.title}\n${prompt}`) === 'copied') setStatus('Ending message copied.');
+      } else {
+        if (!card.current) throw new Error('Share card is unavailable');
+        image = await captureRef(card.current, { format: 'png', result: 'tmpfile' });
+        await shareAsync(image, { mimeType: 'image/png', UTI: 'public.png' });
+      }
+    } catch (error) {
+      if (!shareWasCancelled(error)) setStatus('Couldn’t share this ending. Try again.');
+    } finally {
+      if (image) releaseCapture(image);
+      sharing.current = false;
+      setBusy(false);
+    }
+  }
+
+  return (
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, padding: theme.spacing.medium, gap: theme.spacing.medium }}>
+      <View style={styles.row}>
+        <Text accessibilityRole="header" style={{ color: theme.player.text, fontSize: theme.type.heading, fontWeight: theme.weight.bold }}>
+          Share ending
+        </Text>
+        <IconButton icon="close" label="Close share card" theme={theme} disabled={busy} onPress={onClose} />
+      </View>
+      <View style={{ flex: 1, justifyContent: 'center', gap: theme.spacing.medium }}>
+        <View ref={card} collapsable={false} testID="ending-share-card" style={{
+          backgroundColor: theme.player.chrome, padding: theme.spacing.large, gap: theme.spacing.medium,
+          borderTopWidth: theme.size.progress, borderTopColor: theme.player.accent,
+        }}>
+          <Text style={{ color: theme.player.accent, fontSize: theme.type.body, fontWeight: theme.weight.semibold }}>{series.title}</Text>
+          <Text style={{ color: theme.player.text, fontSize: theme.type.heading, fontWeight: theme.weight.bold }}>{prompt}</Text>
+        </View>
+        <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy, busy }} testID="send-ending-card"
+          disabled={busy} onPress={() => void shareEnding()} style={({ pressed }) => ({
+            minHeight: theme.size.hit, padding: theme.spacing.small, alignItems: 'center', justifyContent: 'center',
+            backgroundColor: pressed || busy ? theme.player.muted : theme.player.accent, borderRadius: theme.size.radius,
+          })}>
+          <Text style={{ color: theme.player.background, fontSize: theme.type.body, fontWeight: theme.weight.semibold }}>{action}</Text>
+        </Pressable>
+        {!!status && <Text accessibilityLiveRegion="polite" style={{ color: theme.player.text, fontSize: theme.type.caption }}>{status}</Text>}
+      </View>
+    </ScrollView>
   );
 }
 

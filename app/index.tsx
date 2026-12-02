@@ -401,7 +401,7 @@ function Finale({ series, theme, initialEnding, onAccess, onPlans, onClose }: {
   }
 
   const capped = (access?.endings.length ?? 0) >= ENDING_PURCHASE_LIMIT;
-  if (playback) return <EndingPlayer item={playback.item} source={playback.source} theme={theme} onClose={close} />;
+  if (playback) return <EndingPlayer series={series} item={playback.item} source={playback.source} theme={theme} onClose={close} />;
   return (
     <Drawer theme={theme} title={confirmation ? 'Confirm purchase' : 'Choose an ending'} onClose={close}>
       {!!message && <Text accessibilityRole="alert" style={{ color: theme.color.text, fontSize: theme.type.body }}>{message}</Text>}

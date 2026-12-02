@@ -51,6 +51,9 @@ try {
         const errors = [];
         const page = await context.newPage();
         try {
+          if (journey.steps.some((step) => step.clipboard)) {
+            await page.addInitScript(() => Object.defineProperty(navigator, 'share', { value: undefined }));
+          }
           page.on('pageerror', (error) => errors.push(error.message));
           page.on('console', (message) => {
             if (message.type() === 'error') errors.push(message.text());
@@ -64,6 +67,13 @@ try {
           assert.ok(response?.ok(), `Failed to load ${journey.start}`);
           for (const step of journey.steps) {
             const started = performance.now();
+            if (step.clipboardDenied) await page.evaluate(() => {
+              Object.defineProperty(navigator.clipboard, 'writeText', {
+                configurable: true,
+                value: () => Promise.reject(new DOMException('Clipboard permission denied', 'NotAllowedError')),
+              });
+            });
+            if (step.clipboard) await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
             if (step.tap) await page.getByText(step.tap, { exact: true }).tap({ timeout });
             if (step.tapId) await page.getByTestId(step.tapId).tap({ timeout });
             if (step.tapRole) {
@@ -77,6 +87,8 @@ try {
             assert.ok(expected || step.seeId || step.seeRole, `Step ${step.id} must assert what appears on screen`);
             if (expected) await page.getByText(expected, { exact: true }).waitFor({ state: 'visible', timeout });
             if (step.seeId) await page.getByTestId(step.seeId).waitFor({ state: 'visible', timeout });
+            if (step.clipboardDenied) await page.evaluate(() => Reflect.deleteProperty(navigator.clipboard, 'writeText'));
+            if (step.clipboard) assert.equal(await page.evaluate(() => navigator.clipboard.readText()), step.clipboard);
             if (step.disabledId) assert.ok(await page.getByTestId(step.disabledId).isDisabled(), `Expected disabled control after ${step.id}`);
             if (step.seeRole) {
               const { role, name } = step.seeRole;
