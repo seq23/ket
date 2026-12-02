@@ -3,7 +3,7 @@ import { useEvent, useEventListener } from 'expo';
 import { shareAsync } from 'expo-sharing'; // Copied from: keepmyproof src/native/files.ts @ 7155163
 import { useVideoPlayer, VideoView, type VideoSource } from 'expo-video';
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { AppState, Modal, PanResponder, Platform, Pressable, ScrollView, Share, StyleSheet, Text, View, type ViewProps } from 'react-native';
+import { AppState, Modal, PanResponder, Platform, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { captureRef, releaseCapture } from 'react-native-view-shot';
 import { FREE_EPISODES, type StoryItem, type Series } from './catalog';
@@ -174,28 +174,20 @@ export function EpisodePlayer({
   const previous = episode.number > 1 ? episode.number - 1 : null;
   const next = episode.number < series.episodes.length ? episode.number + 1 : null;
   const finaleReached = next === null && (position.id === episode.id ? position.seconds : resumeAt) >= episode.durationSeconds;
-  const navigation = useRef({ previous, next, onEpisode });
-  navigation.current = { previous, next, onEpisode };
+  const controls = useRef({ episodeId: episode.id, previous, next, onEpisode });
+  controls.current = { episodeId: episode.id, previous, next, onEpisode };
   const swipe = useMemo(() => PanResponder.create({
-    onMoveShouldSetPanResponder: (_, { dy, dx }) => Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx),
-    onPanResponderRelease: (_, { dy }) => {
-      const { previous, next, onEpisode } = navigation.current;
-      if (dy < -38 && next) onEpisode(next);
-      if (dy > 38 && previous) onEpisode(previous);
-    },
-  }), []);
-  const panHandlers = swipe.panHandlers as typeof swipe.panHandlers & Pick<ViewProps, 'onClickCapture'>;
-  const surfaceHandlers: ViewProps = Platform.OS === 'web' ? {
-    ...panHandlers,
-    onClickCapture: (event) => {
-      // The browser already suppresses clicks from touch drags. Keep the
-      // responder's click guard for mouse drags without blocking the next tap.
-      const nativeEvent = event.nativeEvent;
-      if (!('pointerType' in nativeEvent) || nativeEvent.pointerType === 'mouse') {
-        panHandlers.onClickCapture?.(event);
+    onStartShouldSetPanResponderCapture: () => true,
+    onPanResponderRelease: (_, { dx, dy }) => {
+      const { episodeId, previous, next, onEpisode } = controls.current;
+      if (Math.hypot(dx, dy) < 12) {
+        setPausedEpisode((paused) => paused === episodeId ? null : episodeId);
+      } else if (Math.abs(dy) > Math.abs(dx)) {
+        if (dy < -38 && next) onEpisode(next);
+        if (dy > 38 && previous) onEpisode(previous);
       }
     },
-  } : panHandlers;
+  }), []);
 
   const ready = active && foreground;
   const wantsPlay = ready && pausedEpisode !== episode.id;
@@ -241,7 +233,7 @@ export function EpisodePlayer({
         );
       })}
       <View
-        {...surfaceHandlers}
+        {...swipe.panHandlers}
         style={[StyleSheet.absoluteFill, Platform.OS === 'web' ? ({ touchAction: 'none' } as object) : null]}
         testID="swipe-surface"
       >

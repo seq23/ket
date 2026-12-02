@@ -260,7 +260,7 @@ export default function Home() {
           {tabs.map(({ label, icon }) => {
             const color = tab === label ? theme.color.accent : theme.color.muted;
             return (
-              <Pressable key={label} accessibilityRole="tab" accessibilityState={{ selected: tab === label }}
+              <Pressable key={label} accessibilityRole="tab" accessibilityLabel={t(label)} accessibilityState={{ selected: tab === label }}
                 onPress={() => {
                   setTab(label);
                   if (label === 'forYou') setPage({ kind: 'player' });
