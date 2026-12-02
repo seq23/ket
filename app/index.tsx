@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useColorScheme, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Appearance, AppState, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FREE_EPISODES, LANE_SHELVES, LOCALES, SERIES, type Series, type StoryItem } from '../src/catalog';
 import { endingTease, laneName, seriesHook, seriesPairing } from '../src/catalog-copy';
@@ -27,12 +27,19 @@ const tabs = [
 ] as const;
 type Tab = (typeof tabs)[number]['label'];
 
+function subscribeToAppearance(onChange: () => void) {
+  const subscription = Appearance.addChangeListener(onChange);
+  return () => subscription.remove();
+}
+
 export default function Home() {
   const { locale, ready: languageReady, t } = useLanguage();
   const centralDate = useMemo(() => new Intl.DateTimeFormat(LANGUAGE_TAGS[locale], {
     timeZone: 'America/Chicago', dateStyle: 'medium',
   }), [locale]);
-  const theme = themes[useColorScheme() === 'dark' ? 'dark' : 'light'];
+  // Start with the static export's palette during hydration, then apply the device preference.
+  const colorScheme = useSyncExternalStore(subscribeToAppearance, Appearance.getColorScheme, () => 'light');
+  const theme = themes[colorScheme === 'dark' ? 'dark' : 'light'];
   const { history, remember, toggleSaved } = useWatchHistory();
   const [selection, setSelection] = useState<Selection | null>(null);
   const [page, setPage] = useState<Page>({ kind: 'player' });
@@ -161,7 +168,7 @@ export default function Home() {
   return (
     <SafeAreaView style={{ flex: 1, alignItems: 'center', backgroundColor: theme.color.backdrop }}
       edges={['bottom', 'left', 'right']}>
-      <View pointerEvents={adPending ? 'none' : 'auto'}
+      <View testID="app-surface" pointerEvents={adPending ? 'none' : 'auto'}
         style={{ flex: 1, width: '100%', maxWidth: theme.size.maxWidth, backgroundColor: theme.color.surface }}>
         <View style={{ flex: 1 }}>
           {playerVisible && (
@@ -623,7 +630,7 @@ function Drawer({ title, theme, onClose, children }: {
         <SafeAreaView edges={['bottom']} style={{
           width: '100%', maxWidth: theme.size.maxWidth, backgroundColor: theme.color.surface,
           borderTopLeftRadius: theme.size.radius, borderTopRightRadius: theme.size.radius, maxHeight: '80%',
-        }} accessibilityViewIsModal>
+        }} accessibilityViewIsModal testID="sheet-surface">
           <View style={[styles.row, { padding: theme.spacing.medium, gap: theme.spacing.small }]}>
             <Heading theme={theme}>{title}</Heading>
             <IconButton icon="close" label={t('close')} theme={theme} onPress={onClose} />

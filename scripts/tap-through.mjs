@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import { themes } from '../src/theme.ts';
 
 const origin = 'http://127.0.0.1:4173';
 const output = 'tap-artifacts';
@@ -78,6 +79,12 @@ try {
 
           const response = await page.goto(new URL(journey.start, origin).href);
           assert.ok(response?.ok(), `Failed to load ${journey.start}`);
+          const hex = themes[colorScheme].color.surface;
+          const rgb = `rgb(${[1, 3, 5].map((index) => Number.parseInt(hex.slice(index, index + 2), 16)).join(', ')})`;
+          await page.waitForFunction((color) => {
+            const surface = document.querySelector('[data-testid="app-surface"]');
+            return surface && getComputedStyle(surface).backgroundColor === color;
+          }, rgb, { timeout });
           for (const step of journey.steps) {
             stepId = step.id;
             const started = performance.now();
@@ -96,6 +103,12 @@ try {
             }
             if (step.reload) await page.reload();
             if (step.swipe) await swipe(page, context, step.swipe);
+            if (step.finishClip) await page.locator('[data-testid="active-clip"] video').evaluate((video) => {
+              if (video.paused || !Number.isFinite(video.duration) || video.duration <= 0) {
+                throw new Error('The active clip must be playing before seeking to its end');
+              }
+              video.currentTime = Math.max(0, video.duration - 0.25);
+            });
 
             const expected = step.see ?? step.then;
             assert.ok(expected || step.seeId || step.seeRole, `Step ${step.id} must assert what appears on screen`);
@@ -118,13 +131,18 @@ try {
                   : !video.paused && video.readyState >= 2 && video.currentTime >= seconds;
               }, { state: step.media, seconds: step.seconds ?? 0.05 }, { timeout });
               if (step.swipe && step.media === 'playing') {
-                console.log(`MEDIA ${step.id} at ${width}px ${colorScheme} in ${Math.round(performance.now() - started)} ms from swipe to playback`);
+                const elapsed = Math.round(performance.now() - started);
+                console.log(`MEDIA ${step.id} at ${width}px ${colorScheme} in ${elapsed} ms from swipe to playback`);
+                assert.ok(elapsed < 1000, `Preloaded swipe exceeded 1 second after ${step.id}`);
               }
             }
             const fits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
             assert.ok(fits, `Horizontal overflow after ${step.id} at ${width}px`);
             assert.deepEqual(errors, [], `Browser errors after ${step.id}`);
             await page.screenshot({ path: join(path, `${step.id}.png`), animations: 'disabled' });
+            for (const sheet of await page.getByTestId('sheet-surface').all()) {
+              if (await sheet.isVisible()) assert.equal(await sheet.evaluate((view) => getComputedStyle(view).backgroundColor), rgb);
+            }
           }
           console.log(`PASS ${journey.name} at ${width}px ${colorScheme}`);
         } catch (error) {

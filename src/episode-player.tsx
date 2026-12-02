@@ -178,20 +178,23 @@ export function EpisodePlayer({
     setPausedEpisode((paused) => paused === episode.id ? null : episode.id);
   }
 
-  const controls = useRef({ togglePlayback, previous, next, onEpisode });
-  controls.current = { togglePlayback, previous, next, onEpisode };
-  const gestures = useMemo(() => PanResponder.create({
+  function releasePlaybackGesture(dx: number, dy: number) {
+    if (Math.hypot(dx, dy) < 12) {
+      togglePlayback();
+    } else if (Math.abs(dy) > Math.abs(dx)) {
+      if (dy < -38 && next) onEpisode(next);
+      if (dy > 38 && previous) onEpisode(previous);
+    }
+  }
+
+  const releaseGesture = useRef(releasePlaybackGesture);
+  releaseGesture.current = releasePlaybackGesture;
+  const nativeGestures = useMemo(() => Platform.OS === 'web' ? null : PanResponder.create({
     onStartShouldSetPanResponderCapture: () => true,
-    onPanResponderRelease: (_, { dx, dy }) => {
-      const { togglePlayback, previous, next, onEpisode } = controls.current;
-      if (Math.hypot(dx, dy) < 12) {
-        togglePlayback();
-      } else if (Math.abs(dy) > Math.abs(dx)) {
-        if (dy < -38 && next) onEpisode(next);
-        if (dy > 38 && previous) onEpisode(previous);
-      }
-    },
+    onPanResponderRelease: (_, { dx, dy }) => releaseGesture.current(dx, dy),
   }), []);
+  const playbackSurface = useRef<ComponentRef<typeof View>>(null);
+  const pointerStart = useRef<{ id: number; x: number; y: number } | null>(null);
 
   const ready = active && foreground;
   const wantsPlay = ready && pausedEpisode !== episode.id;
@@ -237,7 +240,26 @@ export function EpisodePlayer({
         );
       })}
       <View
-        {...gestures.panHandlers}
+        {...nativeGestures?.panHandlers}
+        ref={playbackSurface}
+        onPointerDown={Platform.OS === 'web' ? ({ nativeEvent }) => {
+          const { button, clientX, clientY, isPrimary, pointerId } = nativeEvent;
+          if (!isPrimary || button !== 0) return;
+          pointerStart.current = { id: pointerId, x: clientX, y: clientY };
+          playbackSurface.current?.setPointerCapture(pointerId);
+        } : undefined}
+        onPointerUp={Platform.OS === 'web' ? ({ nativeEvent }) => {
+          const start = pointerStart.current;
+          if (!start || start.id !== nativeEvent.pointerId) return;
+          pointerStart.current = null;
+          releasePlaybackGesture(nativeEvent.clientX - start.x, nativeEvent.clientY - start.y);
+        } : undefined}
+        onPointerCancel={Platform.OS === 'web' ? ({ nativeEvent }) => {
+          if (pointerStart.current?.id === nativeEvent.pointerId) pointerStart.current = null;
+        } : undefined}
+        onClick={Platform.OS === 'web' ? ({ nativeEvent }) => {
+          if ('detail' in nativeEvent && nativeEvent.detail === 0) togglePlayback();
+        } : undefined}
         accessible
         accessibilityRole="button"
         accessibilityLabel={t(wantsPlay ? 'pauseEpisode' : 'playEpisode')}
@@ -252,7 +274,7 @@ export function EpisodePlayer({
           event.preventDefault();
           if (!repeat) togglePlayback();
         } : undefined}
-        style={[StyleSheet.absoluteFill, Platform.OS === 'web' ? ({ touchAction: 'none' } as object) : null]}
+        style={[StyleSheet.absoluteFill, Platform.OS === 'web' ? ({ touchAction: 'none', userSelect: 'none' } as object) : null]}
         testID="playback-toggle"
       />
 
