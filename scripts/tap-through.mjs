@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { mkdir, readFile } from 'node:fs/promises';
+import { access, mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
 import { themes } from '../src/theme.ts';
 
@@ -8,27 +9,41 @@ const origin = 'http://127.0.0.1:4173';
 const output = 'tap-artifacts';
 const timeout = 15_000;
 
-async function swipe(page, context, direction) {
+async function tap(locator, input) {
+  await locator.tap({ trial: true, timeout });
+  const target = await locator.boundingBox();
+  assert.ok(target, 'Tap target is visible');
+  const x = Math.round(target.x + target.width / 2);
+  const y = Math.round(target.y + target.height / 2);
+  await input.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+  await delay(45);
+  await input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+
+async function swipe(page, input, direction) {
   const surface = await page.getByTestId('playback-toggle').boundingBox();
   assert.ok(surface, 'Swipe surface is visible');
   const x = Math.round(surface.x + surface.width * 0.46);
   const start = Math.round(surface.y + surface.height * 0.52);
   const distance = direction === 'up' ? -110 : 110;
-  const session = await context.newCDPSession(page);
-  try {
-    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: start }] });
-    for (let index = 1; index <= 6; index++) {
-      const y = start + Math.round(distance * index / 6);
-      await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] });
-    }
-    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  } finally {
-    await session.detach();
+  await input.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: start }] });
+  for (let index = 1; index <= 6; index++) {
+    await delay(16);
+    const y = start + Math.round(distance * index / 6);
+    await input.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] });
   }
+  // Finish with the finger at rest so the next tap is a separate gesture.
+  await delay(50);
+  await input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 }
 const flow = JSON.parse(await readFile(new URL('../tap-through.json', import.meta.url), 'utf8'));
 
 assert.ok(flow.journeys.length, 'Configure at least one tap-through journey');
+const configuredSteps = new Set(flow.journeys.flatMap(({ name, steps }) => steps.map(({ id }) => `${name}:${id}`)));
+for (const { text, built, code } of flow.promises) {
+  assert.ok(configuredSteps.has(built), `Missing tap-through step ${built} for ${text}`);
+  await access(new URL(`../${code}`, import.meta.url));
+}
 
 const browser = await chromium.launch();
 const failures = [];
@@ -52,6 +67,7 @@ try {
         });
         const errors = [];
         const page = await context.newPage();
+        const input = await context.newCDPSession(page);
         let stepId;
         try {
           await page.addInitScript(() => {
@@ -95,14 +111,14 @@ try {
               });
             });
             if (step.clipboard) await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
-            if (step.tap) await page.getByText(step.tap, { exact: true }).tap({ timeout });
-            if (step.tapId) await page.getByTestId(step.tapId).tap({ timeout });
+            if (step.tap) await tap(page.getByText(step.tap, { exact: true }), input);
+            if (step.tapId) await tap(page.getByTestId(step.tapId), input);
             if (step.tapRole) {
               const { role, name } = step.tapRole;
-              await page.getByRole(role, { name, exact: true }).tap({ timeout });
+              await tap(page.getByRole(role, { name, exact: true }), input);
             }
             if (step.reload) await page.reload();
-            if (step.swipe) await swipe(page, context, step.swipe);
+            if (step.swipe) await swipe(page, input, step.swipe);
             if (step.finishClip) await page.locator('[data-testid="active-clip"] video').evaluate((video) => {
               if (video.paused || !Number.isFinite(video.duration) || video.duration <= 0) {
                 throw new Error('The active clip must be playing before seeking to its end');
@@ -123,13 +139,18 @@ try {
               await page.getByRole(role, { name, exact: true }).waitFor({ state: 'visible', timeout });
             }
             if (step.shelves) assert.equal(await page.getByTestId('lane-shelf').count(), step.shelves);
+            if (step.seriesCards) assert.equal(await page.getByTestId(/^series-/).count(), step.seriesCards);
             if (step.media) {
               await page.waitForFunction(({ state, seconds }) => {
                 const video = document.querySelector('[data-testid="active-clip"] video');
                 if (!video) return false;
                 return state === 'paused' ? video.paused && video.currentTime > 0
                   : !video.paused && video.readyState >= 2 && video.currentTime >= seconds;
-              }, { state: step.media, seconds: step.seconds ?? 0.05 }, { timeout });
+              }, { state: step.media, seconds: step.resumeSeconds ? 0 : step.seconds ?? 0.05 }, { timeout });
+              if (step.resumeSeconds) {
+                const position = await page.locator('[data-testid="active-clip"] video').evaluate((video) => video.currentTime);
+                assert.ok(position >= step.resumeSeconds, `Resumed at ${position}s, expected at least ${step.resumeSeconds}s`);
+              }
               if (step.swipe && step.media === 'playing') {
                 const elapsed = Math.round(performance.now() - started);
                 console.log(`MEDIA ${step.id} at ${width}px ${colorScheme} in ${elapsed} ms from swipe to playback`);
@@ -139,10 +160,12 @@ try {
             const fits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
             assert.ok(fits, `Horizontal overflow after ${step.id} at ${width}px`);
             assert.deepEqual(errors, [], `Browser errors after ${step.id}`);
-            await page.screenshot({ path: join(path, `${step.id}.png`), animations: 'disabled' });
+            // Allow the compositor to present the post-action frame before capturing.
+            await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
             for (const sheet of await page.getByTestId('sheet-surface').all()) {
               if (await sheet.isVisible()) assert.equal(await sheet.evaluate((view) => getComputedStyle(view).backgroundColor), rgb);
             }
+            await page.screenshot({ path: join(path, `${step.id}.png`), animations: 'disabled' });
           }
           console.log(`PASS ${journey.name} at ${width}px ${colorScheme}`);
         } catch (error) {
