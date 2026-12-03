@@ -1,0 +1,185 @@
+{
+  "app": "KET",
+  "promises": [
+    { "text": "Six diaspora-centred series", "on": "store/listing.md", "code": "src/catalog.ts", "built": "browse-series:browse" },
+    { "text": "First six episodes are free without ads", "on": "store/listing.md", "code": "app/index.tsx", "built": "free-episodes:open-six" },
+    { "text": "Later episodes play after an ad in the preview", "on": "store/listing.md", "code": "src/episode-ad.web.tsx", "built": "automatic-episode-ads:open-seven" },
+    { "text": "Three endings per finale", "on": "store/listing.md", "code": "app/index.tsx", "built": "monthly-credit-and-restore:reach-finale-from-playback" },
+    { "text": "A one-time ending purchase at the quoted price", "on": "src/strings.ts", "code": "src/billing/purchase.ts", "built": "ending-purchase:ending-playback" },
+    { "text": "Three ending purchases across the catalog", "on": "src/strings.ts", "code": "worker/index.ts", "built": "monthly-credit-and-restore:fourth-blocked" },
+    { "text": "Monthly plan credit and recurring price in the preview", "on": "src/strings.ts", "code": "src/billing/products.ts", "built": "monthly-credit-and-restore:monthly-reminder" },
+    { "text": "Yearly plan recurring price in the preview", "on": "src/strings.ts", "code": "src/billing/products.ts", "built": "yearly-plan-reminder:subscribe" },
+    { "text": "Subscribers watch episodes and endings without ads", "on": "store/listing.md; src/strings.ts", "code": "app/index.tsx", "built": "monthly-credit-and-restore:play-seven" },
+    { "text": "Restore purchases in the preview", "on": "src/strings.ts", "code": "src/billing/adapter.web.ts", "built": "monthly-credit-and-restore:restore" },
+    { "text": "Cancel renewal while keeping access through expiry in the preview", "on": "src/strings.ts", "code": "src/billing/adapter.web.ts", "built": "monthly-credit-and-restore:cancel" }
+  ],
+  "nativeOnly": {
+    "storeCheckoutAndRestore": "The web review uses a browser-local adapter. Sandbox provider verification is tested separately.",
+    "subscriptionManagement": "The web review turns off simulated renewal. Device store settings require a native sandbox account.",
+    "renewalReminder": "The web review cannot schedule a device notification. The reminder date is based on the verified upcoming expiry.",
+    "endingShare": "The web review copies the ending message. On iOS and Android the share sheet receives the card as an image.",
+    "episodeInterstitial": "The web review shows a simulated ad and plays the episode placeholder. The native test ad has no verified dismissal for server access."
+  },
+  "journeys": [
+    {
+      "name": "free-episodes",
+      "start": "/",
+      "steps": [
+        { "id": "autoplay", "see": "Lagos to Houston", "media": "playing", "seconds": 0.1, "hideId": "preview-interstitial" },
+        { "id": "placeholder", "see": "Placeholder — episode not filmed yet" },
+        { "id": "swipe-to-two", "swipe": "up", "see": "Episode 2 of 20", "media": "playing", "hideId": "preview-interstitial" },
+        { "id": "pause", "tapRole": { "role": "button", "name": "Pause episode" }, "seeRole": { "role": "button", "name": "Play episode" }, "media": "paused" },
+        { "id": "resume", "tapRole": { "role": "button", "name": "Play episode" }, "seeRole": { "role": "button", "name": "Pause episode" }, "media": "playing" },
+        { "id": "swipe-back", "swipe": "down", "see": "Episode 1 of 20", "media": "playing" },
+        { "id": "open-episodes", "tapId": "open-episodes", "see": "Episodes", "seeId": "episode-6" },
+        { "id": "open-three", "tapId": "episode-3", "see": "Episode 3 of 20", "media": "playing", "hideId": "preview-interstitial" },
+        { "id": "open-four", "swipe": "up", "see": "Episode 4 of 20", "media": "playing", "hideId": "preview-interstitial" },
+        { "id": "open-five", "swipe": "up", "see": "Episode 5 of 20", "media": "playing", "hideId": "preview-interstitial" },
+        { "id": "reopen-episodes", "tapId": "open-episodes", "see": "Episodes", "seeId": "episode-6" },
+        { "id": "open-six", "tapId": "episode-6", "see": "Episode 6 of 20", "media": "playing", "seconds": 2.5, "hideId": "preview-interstitial" },
+        { "id": "remember-progress", "reload": true, "see": "Episode 6 of 20", "media": "playing", "resumeSeconds": 1.5 }
+      ]
+    },
+    {
+      "name": "automatic-episode-ads",
+      "start": "/",
+      "steps": [
+        { "id": "open-episodes", "tapId": "open-episodes", "see": "Episodes", "seeId": "episode-6" },
+        { "id": "open-six", "tapId": "episode-6", "see": "Episode 6 of 20", "media": "playing", "hideId": "preview-interstitial" },
+        { "id": "ad-before-seven", "swipe": "up", "see": "Test ad", "seeId": "preview-interstitial", "disabledId": "close-test-ad", "media": "paused" },
+        { "id": "open-seven", "tapId": "close-test-ad", "see": "Episode 7 of 20", "media": "playing", "hideId": "preview-interstitial" },
+        { "id": "ad-before-eight", "swipe": "up", "see": "Test ad", "seeId": "preview-interstitial", "disabledId": "close-test-ad", "media": "paused" },
+        { "id": "open-eight", "tapId": "close-test-ad", "see": "Episode 8 of 20", "media": "playing", "hideId": "preview-interstitial" }
+      ]
+    },
+    {
+      "name": "browse-series",
+      "start": "/",
+      "steps": [
+        { "id": "browse", "tapId": "browse-series", "see": "Royalty", "shelves": 4, "seriesCards": 6 },
+        { "id": "open-series", "tapId": "series-heir-from-accra", "see": "Start watching" },
+        { "id": "open-first-episode", "tap": "Start watching", "see": "The Empty Chair", "media": "playing" },
+        { "id": "save", "tapId": "save-series", "see": "The Heir from Accra" },
+        { "id": "library", "tap": "Library", "see": "Saved series" },
+        { "id": "saved-on-reopen", "reload": true, "seeRole": { "role": "button", "name": "Remove saved series" }, "media": "playing" }
+      ]
+    },
+    {
+      "name": "ending-purchase",
+      "start": "/",
+      "steps": [
+        { "id": "series", "tapId": "open-series", "see": "A Lagos nurse marries into a Houston family that has already planned a future without her." },
+        { "id": "finale", "tap": "Preview finale", "see": "Choose an ending", "seeId": "ending-3" },
+        { "id": "confirmation", "tapId": "choose-ending-2", "see": "One-time charge of $0.99 for this ending." },
+        { "id": "ending-playback", "tap": "Confirm $0.99", "seeId": "ending-player", "media": "playing" },
+        { "id": "opening-share-card", "tapRole": { "role": "button", "name": "Share ending" }, "see": "I picked ending 2. Which one would you pick?", "seeId": "ending-share-card" },
+        { "id": "share-unavailable", "tapId": "send-ending-card", "clipboardDenied": true, "see": "Couldn’t share this ending. Try again." },
+        { "id": "copy-ending-card", "tapId": "send-ending-card", "clipboard": "Lagos to Houston\nI picked ending 2. Which one would you pick?", "see": "Ending message copied." },
+        { "id": "resume-ending", "tapRole": { "role": "button", "name": "Close share card" }, "see": "Two City Keys", "media": "playing" }
+      ]
+    },
+    {
+      "name": "monthly-credit-and-restore",
+      "start": "/",
+      "steps": [
+        { "id": "series", "tapId": "open-series", "see": "Episodes" },
+        { "id": "finale", "tap": "Preview finale", "see": "Choose an ending" },
+        { "id": "quote-one", "tapId": "choose-ending-1", "see": "Confirm purchase" },
+        { "id": "buy-one", "tap": "Confirm $0.99", "seeId": "ending-player", "media": "playing" },
+        { "id": "back-one", "tapRole": { "role": "button", "name": "Close ending" }, "see": "Choose an ending" },
+        { "id": "quote-two", "tapId": "choose-ending-2", "see": "Confirm purchase" },
+        { "id": "buy-two", "tap": "Confirm $0.99", "seeId": "ending-player", "media": "playing" },
+        { "id": "back-two", "tapRole": { "role": "button", "name": "Close ending" }, "see": "Choose an ending" },
+        { "id": "quote-three", "tapId": "choose-ending-3", "see": "Confirm purchase" },
+        { "id": "buy-three", "tap": "Confirm $0.99", "seeId": "ending-player", "media": "playing" },
+        { "id": "back-three", "tapRole": { "role": "button", "name": "Close ending" }, "see": "View plans" },
+        { "id": "close-finale", "tapRole": { "role": "button", "name": "Close" }, "see": "Preview finale" },
+        { "id": "browse", "tapRole": { "role": "button", "name": "Back" }, "see": "Browse series" },
+        { "id": "other-series", "tapId": "series-heir-from-accra", "see": "Preview finale" },
+        { "id": "fourth-blocked", "tap": "Preview finale", "see": "View plans", "disabledId": "choose-ending-1" },
+        { "id": "credit", "tap": "View plans", "see": "You’ve spent $3. Your first month is $1.99." },
+        { "id": "monthly-reminder", "tapId": "plan-monthly", "see": "Renews at $4.99 every month until you cancel." },
+        { "id": "subscribe", "tap": "Subscribe · $1.99", "see": "Plan active" },
+        { "id": "endings-unlocked", "tap": "Continue", "see": "Choose an ending" },
+        { "id": "included-ending", "tapId": "choose-ending-1", "seeId": "ending-player", "media": "playing" },
+        { "id": "close-ending", "tapRole": { "role": "button", "name": "Close ending" }, "see": "Choose an ending" },
+        { "id": "back-to-series", "tapRole": { "role": "button", "name": "Close" }, "see": "Episodes" },
+        { "id": "play-seven", "tapId": "episode-7", "see": "Episode 7 of 20", "media": "playing", "hideId": "preview-interstitial" },
+        { "id": "episode-list", "tapId": "open-episodes", "seeId": "episode-20" },
+        { "id": "play-twenty", "tapId": "episode-20", "see": "Episode 20 of 20", "media": "playing", "hideId": "preview-interstitial" },
+        { "id": "reach-finale-from-playback", "finishClip": true, "see": "Choose an ending", "seeId": "ending-3", "media": "paused" },
+        { "id": "exit-finale", "tapRole": { "role": "button", "name": "Close" }, "see": "Episode 20 of 20" },
+        { "id": "profile", "tap": "Profile", "see": "Cancel renewal (preview)" },
+        { "id": "restore", "tap": "Restore purchases", "see": "Purchases restored." },
+        { "id": "cancel", "tap": "Cancel renewal (preview)", "seeId": "plan-expiry" }
+      ]
+    },
+    {
+      "name": "yearly-plan-reminder",
+      "start": "/",
+      "steps": [
+        { "id": "profile", "tap": "Profile", "see": "View plans" },
+        { "id": "plans", "tap": "View plans", "see": "KET plans" },
+        { "id": "yearly-reminder", "tapId": "plan-yearly", "see": "Renews at $39.99 every year until you cancel." },
+        { "id": "subscribe", "tap": "Subscribe · $39.99", "see": "Plan active" }
+      ]
+    },
+    {
+      "name": "language-portuguese-and-persistence",
+      "start": "/",
+      "locale": "pt-BR",
+      "steps": [
+        { "id": "device-language", "see": "Episódio 1 de 20", "media": "playing" },
+        { "id": "profile", "tapRole": { "role": "tab", "name": "Perfil" }, "see": "Usar o idioma do dispositivo" },
+        { "id": "switch-to-english", "tapId": "language-en", "see": "Use device language" },
+        { "id": "remember-override", "reload": true, "see": "Episode 1 of 20", "media": "playing" },
+        { "id": "return-to-settings", "tapRole": { "role": "tab", "name": "Profile" }, "see": "Use device language" },
+        { "id": "use-device-again", "tapId": "language-device", "see": "Usar o idioma do dispositivo" },
+        { "id": "remember-device-default", "reload": true, "see": "Episódio 1 de 20", "media": "playing" }
+      ]
+    },
+    {
+      "name": "language-french-finale-and-share",
+      "start": "/",
+      "locale": "fr-FR",
+      "steps": [
+        { "id": "french-player", "see": "Épisode 1 sur 20", "media": "playing" },
+        { "id": "french-feed", "tapId": "browse-series", "see": "Royauté", "shelves": 4, "seriesCards": 6 },
+        { "id": "french-player-return", "tapRole": { "role": "button", "name": "Retour" }, "see": "Épisode 1 sur 20", "media": "playing" },
+        { "id": "series", "tapId": "open-series", "see": "Une infirmière de Lagos épouse un homme de Houston dont la famille a déjà imaginé l’avenir sans elle." },
+        { "id": "finale", "tap": "Aperçu du dénouement", "see": "Choisir une fin" },
+        { "id": "confirmation", "tapId": "choose-ending-2", "see": "Paiement unique de $0.99 pour cette fin." },
+        { "id": "ending-playback", "tap": "Confirmer $0.99", "seeId": "ending-player", "media": "playing" },
+        { "id": "share", "tapRole": { "role": "button", "name": "Partager la fin" }, "see": "J’ai choisi la fin 2. Et toi, laquelle choisirais-tu ?" },
+        { "id": "close-share", "tapRole": { "role": "button", "name": "Fermer la carte de partage" }, "seeId": "ending-player" },
+        { "id": "close-ending", "tapRole": { "role": "button", "name": "Fermer la fin" }, "see": "Choisir une fin" },
+        { "id": "exit-finale", "tapRole": { "role": "button", "name": "Fermer" }, "see": "Aperçu du dénouement" },
+        { "id": "profile", "tapRole": { "role": "tab", "name": "Profil" }, "see": "Voir les abonnements" },
+        { "id": "plans", "tap": "Voir les abonnements", "see": "Abonnements KET", "seeId": "plan-monthly" }
+      ]
+    },
+    {
+      "name": "language-spanish-plan",
+      "start": "/",
+      "locale": "es-MX",
+      "steps": [
+        { "id": "spanish-player", "see": "Episodio 1 de 20", "media": "playing" },
+        { "id": "profile", "tapRole": { "role": "tab", "name": "Perfil" }, "see": "Ver planes" },
+        { "id": "plans", "tap": "Ver planes", "see": "Planes de KET" },
+        { "id": "monthly-confirmation", "tapId": "plan-monthly", "see": "Se renueva por $4.99 al mes hasta que canceles." }
+      ]
+    },
+    {
+      "name": "language-fallback-and-chinese",
+      "start": "/",
+      "locale": "de-DE",
+      "steps": [
+        { "id": "english-fallback", "see": "Episode 1 of 20", "media": "playing" },
+        { "id": "profile", "tapRole": { "role": "tab", "name": "Profile" }, "see": "Use device language" },
+        { "id": "simplified-chinese", "tapId": "language-zh", "see": "跟随设备语言" },
+        { "id": "chinese-player", "tapRole": { "role": "tab", "name": "为你推荐" }, "see": "第 1 集，共 20 集", "media": "playing" },
+        { "id": "episodes", "tapId": "open-episodes", "see": "分集", "seeId": "episode-6" }
+      ]
+    }
+  ]
+}
