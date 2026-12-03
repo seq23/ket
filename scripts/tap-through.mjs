@@ -10,17 +10,6 @@ const output = 'tap-artifacts';
 const timeout = 15_000;
 const swipeCaptureHold = 550;
 
-async function tap(locator, input) {
-  await locator.tap({ trial: true, timeout });
-  const target = await locator.boundingBox();
-  assert.ok(target, 'Tap target is visible');
-  const x = Math.round(target.x + target.width / 2);
-  const y = Math.round(target.y + target.height / 2);
-  await input.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-  await delay(45);
-  await input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-}
-
 async function swipe(page, input, direction) {
   const surface = await page.getByTestId('playback-toggle').boundingBox();
   assert.ok(surface, 'Swipe surface is visible');
@@ -33,8 +22,6 @@ async function swipe(page, input, direction) {
     const y = start + Math.round(distance * index / 6);
     await input.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] });
   }
-  // Finish with the finger at rest so the next tap is a separate gesture.
-  await delay(50);
   await input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 }
 const flow = JSON.parse(await readFile(new URL('../tap-through.json', import.meta.url), 'utf8'));
@@ -112,11 +99,11 @@ try {
               });
             });
             if (step.clipboard) await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
-            if (step.tap) await tap(page.getByText(step.tap, { exact: true }), input);
-            if (step.tapId) await tap(page.getByTestId(step.tapId), input);
+            if (step.tap) await page.getByText(step.tap, { exact: true }).tap({ timeout });
+            if (step.tapId) await page.getByTestId(step.tapId).tap({ timeout });
             if (step.tapRole) {
               const { role, name } = step.tapRole;
-              await tap(page.getByRole(role, { name, exact: true }), input);
+              await page.getByRole(role, { name, exact: true }).tap({ timeout });
             }
             if (step.reload) await page.reload();
             if (step.swipe) await swipe(page, input, step.swipe);

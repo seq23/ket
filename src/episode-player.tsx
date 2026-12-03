@@ -195,6 +195,20 @@ export function EpisodePlayer({
   }), []);
   const playbackSurface = useRef<ComponentRef<typeof View>>(null);
   const pointerStart = useRef<{ id: number; x: number; y: number } | null>(null);
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const surface = playbackSurface.current;
+    if (!(surface instanceof HTMLElement)) return;
+    const stopBrowserSwipe = (event: TouchEvent) => {
+      const start = pointerStart.current;
+      if (!start || event.touches.length !== 1 || !event.cancelable) return;
+      const touch = event.touches[0];
+      if (Math.abs(touch.clientY - start.y) > Math.abs(touch.clientX - start.x)) event.preventDefault();
+    };
+    // The player handles vertical drags. Keep the browser from treating them as a scroll gesture.
+    surface.addEventListener('touchmove', stopBrowserSwipe, { passive: false });
+    return () => surface.removeEventListener('touchmove', stopBrowserSwipe);
+  }, []);
 
   const ready = active && foreground;
   const wantsPlay = ready && pausedEpisode !== episode.id;
@@ -246,7 +260,7 @@ export function EpisodePlayer({
           const { button, clientX, clientY, isPrimary, pointerId } = nativeEvent;
           if (!isPrimary || button !== 0) return;
           pointerStart.current = { id: pointerId, x: clientX, y: clientY };
-          playbackSurface.current?.setPointerCapture(pointerId);
+          if (nativeEvent.pointerType === 'mouse') playbackSurface.current?.setPointerCapture(pointerId);
         } : undefined}
         onPointerUp={Platform.OS === 'web' ? ({ nativeEvent }) => {
           const start = pointerStart.current;
