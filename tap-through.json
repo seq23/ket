@@ -36,7 +36,7 @@
         { "id": "open-four", "swipe": "up", "see": "Episode 4 of 20", "media": "playing", "hideId": "preview-interstitial" },
         { "id": "open-five", "swipe": "up", "see": "Episode 5 of 20", "media": "playing", "hideId": "preview-interstitial" },
         { "id": "reopen-episodes", "tapId": "open-episodes", "see": "Episodes", "seeId": "episode-6" },
-        { "id": "open-six", "tapId": "episode-6", "see": "Episode 6 of 20", "media": "playing", "seconds": 2, "hideId": "preview-interstitial" },
+        { "id": "open-six", "tapId": "episode-6", "see": "Episode 6 of 20", "media": "playing", "seconds": 2.5, "hideId": "preview-interstitial" },
         { "id": "remember-progress", "reload": true, "see": "Episode 6 of 20", "media": "playing", "resumeSeconds": 1.5 }
       ]
     },
