@@ -8,6 +8,7 @@ import { themes } from '../src/theme.ts';
 const origin = 'http://127.0.0.1:4173';
 const output = 'tap-artifacts';
 const timeout = 15_000;
+const swipeCaptureHold = 550;
 
 async function tap(locator, input) {
   await locator.tap({ trial: true, timeout });
@@ -160,12 +161,20 @@ try {
             const fits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
             assert.ok(fits, `Horizontal overflow after ${step.id} at ${width}px`);
             assert.deepEqual(errors, [], `Browser errors after ${step.id}`);
-            // Allow the compositor to present the post-action frame before capturing.
-            await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+            // Let Chromium finish gesture suppression and leave the new episode visible in the recording.
+            // This hold starts after the playback latency assertion.
+            if (step.swipe) await delay(swipeCaptureHold);
+            await page.evaluate(async () => {
+              await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+              const animations = document.getAnimations().filter((animation) =>
+                Number.isFinite(animation.effect?.getComputedTiming().endTime),
+              );
+              await Promise.allSettled(animations.map((animation) => animation.finished));
+            });
             for (const sheet of await page.getByTestId('sheet-surface').all()) {
               if (await sheet.isVisible()) assert.equal(await sheet.evaluate((view) => getComputedStyle(view).backgroundColor), rgb);
             }
-            await page.screenshot({ path: join(path, `${step.id}.png`), animations: 'disabled' });
+            await page.screenshot({ path: join(path, `${step.id}.png`) });
           }
           console.log(`PASS ${journey.name} at ${width}px ${colorScheme}`);
         } catch (error) {
