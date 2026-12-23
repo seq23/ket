@@ -529,6 +529,8 @@ function Finale({ series, theme, initialEnding, onAccess, onPlans, onClose }: {
             );
           })}
           {previewPurchasesEnabled && <Body theme={theme}>{t('previewEndingPrice', { price: ENDING_PRICE_USD })}</Body>}
+          {!!access && !hasPlan(access) && seriesEndingsCapped(access.endings, series.id) &&
+            <Action theme={theme} title={t('viewPlans')} icon="card-outline" onPress={onPlans} />}
         </>
       )}
     </Drawer>
