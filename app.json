@@ -18,10 +18,20 @@
       "bundleIdentifier": "com.ket.microdrama"
     },
     "android": {
-      "package": "com.ket.microdrama"
+      "package": "com.ket.microdrama",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icons/adaptive-icon.png",
+        "backgroundColor": "#16121d"
+      }
     },
     "web": {
       "output": "static"
+    },
+    "icon": "./assets/icons/icon.png",
+    "splash": {
+      "image": "./assets/icons/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#16121d"
     }
   }
 }

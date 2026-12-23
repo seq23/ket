@@ -35,7 +35,7 @@ after(async () => {
   if (registry) await rm(registry, { recursive: true, force: true });
 });
 
-function fixture() {
+function fixture(mode?: string) {
   const token = crypto.randomUUID();
   let storeAvailable = true;
   const receipts: Record<string, object[]> = {};
@@ -46,7 +46,8 @@ function fixture() {
     if (!storeAvailable) throw new Error('provider timed out');
     return Response.json({ subscriber: { non_subscriptions: receipts, subscriptions, entitlements } });
   };
-  const env: Environment = { ...proxy.env, KET_ACCESS_SECRET: 'in-memory-fixture-signing-key-only', REVENUECAT_API_KEY: 'fixture' };
+  const env: Environment = { ...proxy.env, KET_ACCESS_SECRET: 'in-memory-fixture-signing-key-only', REVENUECAT_API_KEY: 'fixture',
+    ...(mode ? { KET_RECEIPT_MODE: mode as 'sandbox' } : {}) };
   const send = (path: string, body?: object, credential: string = token, headers?: Record<string, string>) => handleRequest(new Request(new URL(path, origin), {
     method: body ? 'POST' : 'GET', headers: { Authorization: `Bearer ${credential}`, ...headers },
     body: body ? JSON.stringify(body) : undefined,
@@ -283,6 +284,21 @@ test('an outage while checking a plan refuses the ad unlock instead of opening t
   const ticket = await adTicket(send, episode.id);
   outage();
   assert.equal((await later(2_000, () => send('/v1/media', { episode: episode.id, ad: { ticket, outcome: 'closed' } }))).status, 503);
+});
+
+test('live receipt mode counts only real store receipts, sandbox mode only test receipts, and an unknown value stays sandbox', async () => {
+  const owned = async (mode: string | undefined, isSandbox: boolean) => {
+    const { send, pay } = fixture(mode);
+    pay(first, isSandbox);
+    return (await (await send('/v1/access')).json<Access>()).endings.length;
+  };
+  assert.equal(await owned(undefined, true), 1);
+  assert.equal(await owned(undefined, false), 0);
+  assert.equal(await owned('sandbox', false), 0);
+  assert.equal(await owned('live', false), 1);
+  assert.equal(await owned('live', true), 0);
+  assert.equal(await owned('LIVE ', false), 0);
+  assert.equal(await owned('production', false), 0);
 });
 
 test('credit uses verified ending history and only one subscription checkout can open', async () => {

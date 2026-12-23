@@ -6,6 +6,8 @@ export const ENDING_PURCHASE_LIMIT = 3;
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 export const priceUSD = (cents: number) => usd.format(cents / 100);
 export const ENDING_PRICE_USD = priceUSD(ENDING_PRICE_CENTS);
+/** What the viewer really paid for endings, shown beside the plan credit. */
+export const endingsSpent = (endings: readonly string[]) => priceUSD(endings.length * ENDING_PRICE_CENTS);
 export const PLAN_ENTITLEMENT = 'ket_plan';
 export const PLAN_CREDIT_CENTS = 300;
 export const PLAN_CREDIT_OFFER = 'ending-credit';

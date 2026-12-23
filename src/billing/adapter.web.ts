@@ -45,6 +45,14 @@ export const billing: Billing = process.env.EXPO_PUBLIC_KET_PREVIEW === '1' ? {
     if (episode && hasPlan(latest)) return episode.mediaPath;
     return deny();
   },
+  // Review exports serve public placeholder files, so the preview ad unlocks without calling the Worker.
+  async startAd() { return 'preview'; },
+  async unlock(id, proof) {
+    const episode = PROTECTED_EPISODES.find((item) => item.id === id);
+    const token = 'cleared' in proof ? proof.cleared : proof.ticket;
+    if (!episode || token !== 'preview') return deny();
+    return { source: episode.mediaPath, cleared: 'preview' };
+  },
   async quotePlan(plan) { return quotePlan(plan); },
   async buyPlan(quote) {
     return buyPlan(quote, quotePlan(quote.plan), {
@@ -70,6 +78,7 @@ export const billing: Billing = process.env.EXPO_PUBLIC_KET_PREVIEW === '1' ? {
   async reminder() { return 'unavailable'; },
 } : {
   async access() { return freeAccess; }, async quote() { return deny(); }, async buy() { return deny(); }, async media() { return deny(); },
+  async startAd() { return deny(); }, async unlock() { return deny(); },
   async quotePlan() { return deny(); }, async buyPlan() { return deny(); }, async restore() { return deny(); }, async manage() { return deny(); },
   observe() { return () => {}; }, async reminder() { return 'inactive'; },
 };

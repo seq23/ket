@@ -10,9 +10,17 @@ test('restores an episode position and a saved series', () => {
   assert.deepEqual(decodeHistory(JSON.stringify(history)), history);
 });
 
+test('resumes the last episode watched, including a late episode past the free six', () => {
+  const late = SERIES[0].episodes.length;
+  const history = { positions: { [id]: { episode: late, seconds: 5 } }, saved: [], lastSeries: id };
+  assert.deepEqual(decodeHistory(JSON.stringify(history)), history);
+  const seventh = { positions: { [id]: { episode: FREE_EPISODES + 1, seconds: 9 } }, saved: [], lastSeries: id };
+  assert.deepEqual(decodeHistory(JSON.stringify(seventh)), seventh);
+});
+
 test('discards invalid episodes and falls back when local progress is unreadable', () => {
   const history = {
-    positions: { [id]: { episode: FREE_EPISODES + 1, seconds: 17 } },
+    positions: { [id]: { episode: SERIES[0].episodes.length + 1, seconds: 17 } },
     saved: ['unknown-series'],
     lastSeries: id,
   };

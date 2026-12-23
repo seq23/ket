@@ -1,5 +1,6 @@
 import { hasPlan, type Access, type Plan } from './products';
 import type { Locale } from '../catalog';
+import type { AdProof, AdUnlock } from '../ad-flow';
 
 export type Quote = { price: string };
 export type PlanQuote = Quote & { plan: Plan; renewalPrice: string; credit: boolean };
@@ -10,6 +11,8 @@ export interface Billing {
   quote(id: string): Promise<Quote>;
   buy(id: string, quote: Quote): Promise<PurchaseResult>;
   media(id: string): Promise<string>;
+  startAd(id: string): Promise<string>;
+  unlock(id: string, proof: AdProof): Promise<AdUnlock>;
   quotePlan(plan: Plan): Promise<PlanQuote>;
   buyPlan(quote: PlanQuote): Promise<PurchaseResult>;
   restore(): Promise<Access>;

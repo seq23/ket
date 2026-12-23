@@ -118,7 +118,7 @@ function Clip({
       <VideoView
         player={player}
         style={{ width: '100%', height: '100%' }}
-        contentFit="cover"
+        contentFit="contain"
         surfaceType="textureView"
         nativeControls={false}
         playsInline
@@ -144,6 +144,8 @@ type Props = {
   active: boolean;
   mediaReady: boolean;
   protectedMedia?: Record<string, string>;
+  /** True for a viewer without a plan: episodes past the free six play after one ad. */
+  freeWithAds: boolean;
   saved: boolean;
   theme: Theme;
   onRemember: (seconds: number) => void;
@@ -156,7 +158,7 @@ type Props = {
 };
 
 export function EpisodePlayer({
-  series, episode, resumeAt, active, mediaReady, protectedMedia, saved, theme, onRemember, onEpisode, onBrowse, onSeries, onEpisodes, onSave, onFinale,
+  series, episode, resumeAt, active, mediaReady, protectedMedia, freeWithAds, saved, theme, onRemember, onEpisode, onBrowse, onSeries, onEpisodes, onSave, onFinale,
 }: Props) {
   const { locale, t } = useLanguage();
   const [pausedEpisode, setPausedEpisode] = useState<string | null>(null);
@@ -173,6 +175,7 @@ export function EpisodePlayer({
 
   const previous = episode.number > 1 ? episode.number - 1 : null;
   const next = episode.number < series.episodes.length ? episode.number + 1 : null;
+  const adNext = !!next && next > FREE_EPISODES && freeWithAds;
   const finaleReached = next === null && (position.id === episode.id ? position.seconds : resumeAt) >= episode.durationSeconds;
   function togglePlayback() {
     setPausedEpisode((paused) => paused === episode.id ? null : episode.id);
@@ -238,6 +241,8 @@ export function EpisodePlayer({
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.player.background }} testID="episode-player">
+      {/* The video stage sits above the controls panel, so the controls never cover the picture. */}
+      <View style={{ flex: 1 }}>
       {/* Attach media after hydration so the browser player hears the initial canplay event. */}
       {mediaReady && queued.map((item) => {
         const source = FREE_MEDIA[item.id] ?? protectedMedia?.[item.id];
@@ -249,6 +254,8 @@ export function EpisodePlayer({
               setPausedEpisode(item.id);
               saveTime(item.durationSeconds);
               if (item.number === series.episodes.length) onFinale();
+              // The next episode plays by itself. A free viewer's next ad episode goes through the ad first.
+              else if (item.id === episode.id && foreground) onEpisode(item.number + 1);
             }}
           />
         );
@@ -316,6 +323,8 @@ export function EpisodePlayer({
         )}
       </View>
 
+      </View>
+
       <View style={{ backgroundColor: theme.player.chrome, padding: theme.spacing.medium, gap: theme.spacing.small }}>
         <View style={[styles.row, { gap: theme.spacing.small }]}>
           <Text style={{
@@ -349,8 +358,11 @@ export function EpisodePlayer({
             onPress={() => setCaptions(!captions)} selected={captions} />
           {finaleReached
             ? <IconButton icon="git-branch-outline" label={t('chooseEnding')} theme={theme} onPress={onFinale} />
-            : <IconButton icon={next && next > FREE_EPISODES ? 'lock-closed-outline' : 'chevron-up'}
-                label={t('nextEpisode')} theme={theme} testID="next-episode" disabled={!next} onPress={() => next && onEpisode(next)} />}
+            : <View style={[styles.row, { gap: theme.spacing.tiny }]}>
+                {adNext && <Text style={[playerText, { color: theme.player.muted }]}>{t('adBadge')}</Text>}
+                <IconButton icon="chevron-up" label={t(adNext ? 'nextEpisodeWithAd' : 'nextEpisode')} theme={theme}
+                  testID="next-episode" disabled={!next} onPress={() => next && onEpisode(next)} />
+              </View>}
         </View>
       </View>
     </View>

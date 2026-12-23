@@ -9,10 +9,13 @@ import { LANGUAGE_NAMES, LANGUAGE_TAGS, type StringKey } from '../src/strings';
 import { EndingPlayer, EpisodePlayer, IconButton } from '../src/episode-player';
 import { EpisodeAd, episodeAdsEnabled } from '../src/episode-ad';
 import { billing } from '../src/billing/adapter';
-import { ENDING_PRICE_USD, PLANS, PLAN_FIRST_MONTH_CENTS,
-  ENDING_PRICE_CENTS, freeAccess, hasPlan, ownsEnding, priceUSD, seriesEndingsCapped, type Access, type Plan } from '../src/billing/products';
+import { ENDING_PRICE_USD, PLANS, endingsSpent, PLAN_FIRST_MONTH_CENTS,
+  freeAccess, hasPlan, ownsEnding, priceUSD, seriesEndingsCapped, type Access, type Plan } from '../src/billing/products';
 import type { PlanQuote, Quote, ReminderStatus } from '../src/billing/purchase';
 import { posterColors, themes, type Theme } from '../src/theme';
+import { privacyOptionsRequired, showPrivacyOptions } from '../src/ad-consent';
+import { LEGAL_DRAFT_NOTICE, PRIVACY, TERMS } from '../src/legal';
+import { useClearedAds } from '../src/use-cleared-ads';
 import { useWatchHistory } from '../src/use-watch-history';
 import { type Position } from '../src/watch-history';
 
@@ -41,6 +44,8 @@ export default function Home() {
   const colorScheme = useSyncExternalStore(subscribeToAppearance, Appearance.getColorScheme, () => 'light');
   const theme = themes[colorScheme === 'dark' ? 'dark' : 'light'];
   const { history, remember, toggleSaved } = useWatchHistory();
+  const { cleared: clearedAds, remember: rememberCleared } = useClearedAds();
+  const resumed = useRef(false);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [page, setPage] = useState<Page>({ kind: 'player' });
   const [tab, setTab] = useState<Tab>('forYou');
@@ -53,6 +58,9 @@ export default function Home() {
   const [access, setAccess] = useState<Access>(freeAccess);
   const [accessReady, setAccessReady] = useState(false);
   const [planOpen, setPlanOpen] = useState(false);
+  const [legal, setLegal] = useState<'privacy' | 'terms' | null>(null);
+  const [privacyChoices, setPrivacyChoices] = useState(false);
+  useEffect(() => { void privacyOptionsRequired().then(setPrivacyChoices, () => setPrivacyChoices(false)); }, []);
   const [accountMessage, setAccountMessage] = useState<StringKey | null>(null);
   const [accountBusy, setAccountBusy] = useState(false);
   const [reminder, setReminder] = useState<ReminderStatus>('inactive');
@@ -130,14 +138,22 @@ export default function Home() {
   const openEpisode = useCallback((target: Series, number: number) => {
     const item = target.episodes[number - 1];
     if (!item) return;
-    if (number > FREE_EPISODES && !planActive && adMedia?.id !== item.id) {
+    // Every open of an episode past the free six goes through the unlock: a fresh signed link, and the ad only the first time.
+    if (number > FREE_EPISODES && !planActive) {
       setAdFailed(false);
       setLocked({ series: target, item });
       return;
     }
-    if (adMedia?.id !== item.id) setAdMedia(null);
+    setAdMedia(null);
     playEpisode(target, number);
-  }, [adMedia, planActive, playEpisode]);
+  }, [planActive, playEpisode]);
+
+  // Resume for every viewer: a free viewer who stopped past episode 6 returns to it through the ad, or straight in once cleared.
+  useEffect(() => {
+    if (resumed.current || !history || !accessReady || clearedAds === null) return;
+    resumed.current = true;
+    if (!selection && initial && initial.episode > FREE_EPISODES && !planActive) openEpisode(initialSeries, initial.episode);
+  }, [accessReady, clearedAds, history, initial, initialSeries, openEpisode, planActive, selection]);
 
   useEffect(() => {
     if (locked && planActive && !planOpen) openEpisode(locked.series, locked.item.number);
@@ -176,6 +192,7 @@ export default function Home() {
               <EpisodePlayer
                 key={series.id} series={series} episode={series.episodes[episode - 1]} resumeAt={resumeAt}
                 theme={theme} mediaReady={languageReady && history !== null && (accessReady || requested.episode <= FREE_EPISODES)}
+                freeWithAds={!planActive}
                 protectedMedia={planActive ? protectedMedia : adMedia ? { [adMedia.id]: adMedia.source } : undefined}
                 active={history !== null && !sheet && !locked && !finale && !planOpen}
                 saved={history?.saved.includes(series.id) ?? false}
@@ -271,6 +288,12 @@ export default function Home() {
                 {!!accountMessage && <Text accessibilityRole="alert" style={{ color: theme.color.text }}>{t(accountMessage)}</Text>}
               </View>
               {episodeAdsEnabled && <Body theme={theme}>{t('adPrivacy')}</Body>}
+              <View style={{ gap: 8 }}>
+                {privacyChoices && <Action theme={theme} title={t('adPrivacyChoices')} icon="shield-checkmark-outline"
+                  onPress={() => void showPrivacyOptions()} />}
+                <Action theme={theme} testID="legal-privacy" title={t('privacyPolicy')} icon="document-text-outline" onPress={() => setLegal('privacy')} />
+                <Action theme={theme} testID="legal-terms" title={t('termsOfUse')} icon="document-text-outline" onPress={() => setLegal('terms')} />
+              </View>
             </PageLayout>
           )}
         </View>
@@ -301,20 +324,23 @@ export default function Home() {
       </View>
       {sheet && !locked && !planOpen && <Drawer theme={theme} title={t('episodes')} onClose={() => setSheet(false)}>
         <Body theme={theme}>{series.title}</Body>
+        {!planActive && <Body theme={theme}>{t('adEpisodesNote', { from: FREE_EPISODES + 1, to: series.episodes.length })}</Body>}
         <EpisodeGrid series={series} theme={theme} current={episode} planActive={planActive} onEpisode={(number) => openEpisode(series, number)} />
       </Drawer>}
-      {locked && adPending && <EpisodeAd key={locked.item.id} episodeId={locked.item.id} theme={theme} onResult={(source) => {
-        if (!source) {
-          setAdFailed(true);
-          return;
-        }
-        setAdMedia({ id: locked.item.id, source });
-        playEpisode(locked.series, locked.item.number);
-      }} />}
-      {locked && !adPending && !planOpen && <Drawer theme={theme} title={t('lockedEpisode', { number: locked.item.number })} onClose={() => setLocked(null)}>
+      {locked && adPending && <EpisodeAd key={locked.item.id} episodeId={locked.item.id} theme={theme}
+        cleared={clearedAds?.[locked.item.id]} onResult={(unlock) => {
+          if (!unlock) {
+            setAdFailed(true);
+            return;
+          }
+          rememberCleared(locked.item.id, unlock.cleared);
+          setAdMedia({ id: locked.item.id, source: unlock.source });
+          playEpisode(locked.series, locked.item.number);
+        }} />}
+      {locked && !adPending && !planOpen && <Drawer theme={theme} title={t('episodeWithAd', { number: locked.item.number })} onClose={() => setLocked(null)}>
         <Body theme={theme}>{locked.item.title}</Body>
         {adFailed && <>
-          <Body theme={theme}>{t('noAdAvailable')}</Body>
+          <Body theme={theme}>{t('episodeUnavailable')}</Body>
           <Action theme={theme} title={t('retryEpisode')} icon="refresh-outline" onPress={() => setAdFailed(false)} />
         </>}
         <Action theme={theme} title={t('watchWithPlan')} icon="play-outline" onPress={() => setPlanOpen(true)} />
@@ -323,7 +349,8 @@ export default function Home() {
         onPlans={() => setPlanOpen(true)} onClose={() => setFinale(null)} />}
       {libraryEnding && !planOpen && <Finale key={libraryEnding.item.id} series={libraryEnding.series} initialEnding={libraryEnding.item}
         theme={theme} onAccess={updateAccess} onPlans={() => setPlanOpen(true)} onClose={() => setLibraryEnding(null)} />}
-      {planOpen && <PlanScreen theme={theme} access={access} onAccess={updateAccess} onClose={() => setPlanOpen(false)} />}
+      {planOpen && <PlanScreen theme={theme} access={access} onAccess={updateAccess} onLegal={setLegal} onClose={() => setPlanOpen(false)} />}
+      {legal && <LegalDrawer theme={theme} doc={legal} onClose={() => setLegal(null)} />}
     </SafeAreaView>
   );
 }
@@ -508,8 +535,22 @@ function Finale({ series, theme, initialEnding, onAccess, onPlans, onClose }: {
   );
 }
 
-function PlanScreen({ theme, access, onAccess, onClose }: {
-  theme: Theme; access: Access; onAccess: (access: Access) => void; onClose: () => void;
+function LegalDrawer({ theme, doc, onClose }: { theme: Theme; doc: 'privacy' | 'terms'; onClose: () => void }) {
+  const { t } = useLanguage();
+  const { title, sections } = doc === 'privacy' ? PRIVACY : TERMS;
+  return (
+    <Drawer theme={theme} title={t(doc === 'privacy' ? 'privacyPolicy' : 'termsOfUse')} onClose={onClose}>
+      <Body theme={theme} testID={`legal-${doc}-draft`}>{LEGAL_DRAFT_NOTICE}</Body>
+      {sections.map((section) => <View key={section.heading} style={{ gap: 4 }}>
+        <Heading theme={theme}>{section.heading}</Heading>
+        <Body theme={theme}>{section.body}</Body>
+      </View>)}
+    </Drawer>
+  );
+}
+
+function PlanScreen({ theme, access, onAccess, onLegal, onClose }: {
+  theme: Theme; access: Access; onAccess: (access: Access) => void; onLegal: (doc: 'privacy' | 'terms') => void; onClose: () => void;
 }) {
   const { locale, t } = useLanguage();
   const [confirmation, setConfirmation] = useState<PlanQuote | null>(null);
@@ -573,7 +614,7 @@ function PlanScreen({ theme, access, onAccess, onClose }: {
       </> : <>
         <Body theme={theme}>{t('planBenefit')}</Body>
         {access.creditEligible && <Body theme={theme}>{previewPurchasesEnabled
-          ? t('firstMonthCredit', { spent: priceUSD(access.endings.length * ENDING_PRICE_CENTS), price: priceUSD(PLAN_FIRST_MONTH_CENTS) })
+          ? t('firstMonthCredit', { spent: endingsSpent(access.endings), price: priceUSD(PLAN_FIRST_MONTH_CENTS) })
           : t('checkCredit')}</Body>}
         {(Object.keys(PLANS) as Plan[]).map((plan) => (
           <Action key={plan} theme={theme} testID={`plan-${plan}`}
@@ -589,6 +630,8 @@ function PlanScreen({ theme, access, onAccess, onClose }: {
             setMessage(hasPlan(result) || result.endings.length ? 'restored' : 'noPurchases');
           })} />
       </>}
+      <Action theme={theme} testID="plan-privacy" title={t('privacyPolicy')} icon="document-text-outline" onPress={() => onLegal('privacy')} />
+      <Action theme={theme} testID="plan-terms" title={t('termsOfUse')} icon="document-text-outline" onPress={() => onLegal('terms')} />
     </Drawer>
   );
 }
@@ -646,12 +689,12 @@ function EpisodeGrid({ series, theme, current, planActive, onEpisode }: {
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', margin: -theme.spacing.tiny }}>
       {series.episodes.map(({ number }) => {
-        const locked = number > FREE_EPISODES && !planActive;
+        const withAd = number > FREE_EPISODES && !planActive;
         const selected = number === current;
         const color = selected ? theme.color.onAccent : theme.color.text;
         return (
           <View key={number} style={{ flexBasis: '20%', padding: theme.spacing.tiny }}>
-            <Pressable accessibilityRole="button" accessibilityLabel={t(locked ? 'lockedEpisode' : 'episode', { number })}
+            <Pressable accessibilityRole="button" accessibilityLabel={t(withAd ? 'episodeWithAd' : 'episode', { number })}
               accessibilityState={{ selected }} testID={`episode-${number}`} onPress={() => onEpisode(number)}
               style={({ pressed }) => ({
                 minHeight: theme.size.hit, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
@@ -659,7 +702,7 @@ function EpisodeGrid({ series, theme, current, planActive, onEpisode }: {
                 backgroundColor: selected ? theme.color.accent : theme.color.panel,
               })}>
               <Text style={{ color, fontSize: theme.type.caption, fontWeight: theme.weight.semibold }}>{number}</Text>
-              {locked && <Ionicons name="lock-closed-outline" size={theme.type.label} color={color} />}
+              {withAd && <Text style={{ color, fontSize: theme.type.label }}>{t('adBadge')}</Text>}
             </Pressable>
           </View>
         );

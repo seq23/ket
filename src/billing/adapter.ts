@@ -163,6 +163,11 @@ export const billing: Billing = {
     const item = ENDING_PRODUCTS.some(({ item }) => item.id === id) ? { ending: id } : { episode: id };
     return (await call<{ url: string }>('/v1/media', item)).url;
   },
+  async startAd(id) { return (await call<{ ticket: string }>('/v1/ad-start', { episode: id })).ticket; },
+  async unlock(id, proof) {
+    const result = await call<{ url: string; cleared: string }>('/v1/media', { episode: id, ...('cleared' in proof ? proof : { ad: proof }) });
+    return { source: result.url, cleared: result.cleared };
+  },
   async quotePlan(plan) { return (await planTerms(plan)).quote; },
   async buyPlan(quote) {
     const current = await planTerms(quote.plan);

@@ -10,6 +10,7 @@
     "start": "expo start --offline",
     "typecheck": "tsc --noEmit && tsc --project worker/tsconfig.json",
     "test": "node --import tsx --test --test-reporter=dot tests/*.test.ts",
+    "legal:render": "node --import tsx scripts/render-legal.ts",
     "validate": "bash scripts/validate-repository.sh",
     "check": "npm run typecheck && npm test && npm run validate",
     "preview:web": "expo export --platform web",

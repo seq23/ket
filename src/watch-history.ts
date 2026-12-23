@@ -1,4 +1,4 @@
-import { FREE_EPISODES, SERIES } from './catalog';
+import { SERIES } from './catalog';
 
 export type Position = { episode: number; seconds: number };
 export type WatchHistory = {
@@ -16,7 +16,7 @@ export function decodeHistory(raw: string | null): WatchHistory {
     const positions: WatchHistory['positions'] = {};
     for (const series of SERIES) {
       const position = decoded?.positions?.[series.id];
-      if (!Number.isInteger(position?.episode) || position.episode < 1 || position.episode > FREE_EPISODES) continue;
+      if (!Number.isInteger(position?.episode) || position.episode < 1 || position.episode > series.episodes.length) continue;
       const item = series.episodes[position.episode - 1];
       if (typeof position.seconds !== 'number' || !Number.isFinite(position.seconds)
         || position.seconds < 0 || position.seconds > item.durationSeconds) continue;
