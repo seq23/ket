@@ -1,3 +1,5 @@
+const skAdNetworkItems = require('./config/skadnetwork-items');
+
 module.exports = ({ config }) => {
   if (process.env.EXPO_PUBLIC_KET_PREVIEW === '1') {
     const args = process.argv.slice(2);
@@ -19,6 +21,9 @@ module.exports = ({ config }) => {
         androidAppId: 'ca-app-pub-3940256099942544~3347511713',
         iosAppId: 'ca-app-pub-3940256099942544~1458002511',
         delayAppMeasurementInit: true,
+        // Install attribution on iPhone: Google's full list (config/skadnetwork-items.js). No userTrackingUsageDescription
+        // on purpose: KET requests non-personalized ads and never asks for App Tracking Transparency (docs/store-compliance.md).
+        skAdNetworkItems,
       }],
     ],
   };
