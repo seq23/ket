@@ -129,7 +129,7 @@
       "start": "/",
       "steps": [
         { "id": "profile", "tap": "Profile", "see": "Privacy Policy" },
-        { "id": "privacy", "tapId": "legal-privacy", "seeId": "legal-privacy-draft", "see": "DRAFT for counsel review" },
+        { "id": "privacy", "tapId": "legal-privacy", "seeId": "legal-privacy-draft", "see": "DRAFT for counsel review. Not yet approved. Do not publish as it stands." },
         { "id": "close-privacy", "tapRole": { "role": "button", "name": "Close" }, "see": "Terms of Use" },
         { "id": "terms", "tapId": "legal-terms", "seeId": "legal-terms-draft" },
         { "id": "close-terms", "tapRole": { "role": "button", "name": "Close" }, "see": "Terms of Use" },
