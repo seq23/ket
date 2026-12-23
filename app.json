@@ -1,0 +1,37 @@
+{
+  "expo": {
+    "name": "KET",
+    "slug": "ket",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "platforms": [
+      "ios",
+      "android",
+      "web"
+    ],
+    "plugins": [
+      "expo-router",
+      "expo-video"
+    ],
+    "ios": {
+      "bundleIdentifier": "com.ket.microdrama"
+    },
+    "android": {
+      "package": "com.ket.microdrama",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icons/adaptive-icon.png",
+        "backgroundColor": "#16121d"
+      }
+    },
+    "web": {
+      "output": "static"
+    },
+    "icon": "./assets/icons/icon.png",
+    "splash": {
+      "image": "./assets/icons/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#16121d"
+    }
+  }
+}
