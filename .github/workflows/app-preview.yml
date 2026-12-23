@@ -3,6 +3,7 @@ name: App preview
 
 on:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
