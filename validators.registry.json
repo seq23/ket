@@ -19,5 +19,12 @@
     "why": "The capture should fail if the app opens blank or displays an unexpected screen",
     "kind": "behaviour",
     "runs": "npm run tap-through in App preview"
+  },
+  {
+    "name": "ios-ads-config",
+    "protects": "Google's SKAdNetwork list in the iOS ad config, and the ATT purpose string matching what the code asks for",
+    "why": "A build without the list loads ads but leaves iPhone installs unattributed; Google's iOS guide requires the purpose string to request ATT",
+    "kind": "behaviour",
+    "runs": "npm run validate in Fast checks (self-tested first); tests/ios-ads-config.test.ts in npm test"
   }
 ]

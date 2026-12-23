@@ -10,7 +10,7 @@ The first six episodes of every series are free with no ads. Later episodes are 
 
 KET requests non-personalized ads. The ad provider may process device and usage data to serve ads and prevent fraud.
 
-- **iOS App Privacy.** Review the shipping SDK's privacy manifest and include applicable advertising data, coarse location, device identifiers, product interaction and diagnostics. [Google SDK disclosure for iOS](https://developers.google.com/admob/ios/privacy/data-disclosure)
+- **iOS App Privacy.** Step by step in [app-store-connect-checklist.md](app-store-connect-checklist.md). Review the shipping SDK's privacy manifest and include applicable advertising data, coarse location, device identifiers, product interaction and diagnostics. [Google SDK disclosure for iOS](https://developers.google.com/admob/ios/privacy/data-disclosure)
 - **Google Play Data safety.** Review the shipping SDK's data collection and sharing, including IP-based location, device identifiers, product interactions and diagnostics for advertising, analytics and fraud prevention. [Google SDK disclosure for Android](https://developers.google.com/admob/android/privacy/play-data-disclosure)
 
 ## Legal links

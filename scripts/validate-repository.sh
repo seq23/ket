@@ -7,3 +7,4 @@ if [[ ! -f "$readme" ]] || ! grep -q '[^[:space:]]' "$readme"; then
   exit 1
 fi
 printf 'OUTPUT 1 repository file validated\n'
+node "$(dirname "${BASH_SOURCE[0]}")/validate-skadnetwork.mjs"
