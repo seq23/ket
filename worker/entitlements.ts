@@ -1,15 +1,23 @@
-import { ENDING_PRODUCTS, ENDING_PURCHASE_LIMIT, PLAN_ENTITLEMENT, planFromProduct, type Access } from '../src/billing/products';
+import { ENDING_PRODUCTS, PLAN_ENTITLEMENT, planFromProduct, anySeriesCapped, limitEndingsPerSeries, type Access } from '../src/billing/products';
 
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid purchase status');
   return value as Record<string, unknown>;
 }
 
-function sandboxPurchase(receipt: Record<string, unknown>) {
-  return receipt.is_sandbox === true && ['app_store', 'play_store', 'test_store'].includes(String(receipt.store)) && !receipt.refunded_at;
+// Receipts are counted in exactly one mode. 'sandbox' (the default, and what every unknown value means) counts only
+// store test purchases. 'live' counts only real purchases and is switched on by the KET_RECEIPT_MODE variable once
+// the store accounts exist. Test purchases never unlock anything in live mode, and real ones never in sandbox mode.
+export type ReceiptMode = 'sandbox' | 'live';
+export const receiptMode = (value: unknown): ReceiptMode => value === 'live' ? 'live' : 'sandbox';
+
+function countedPurchase(receipt: Record<string, unknown>, mode: ReceiptMode) {
+  const stores = mode === 'live' ? ['app_store', 'play_store'] : ['app_store', 'play_store', 'test_store'];
+  return receipt.is_sandbox === (mode === 'sandbox') && stores.includes(String(receipt.store)) && !receipt.refunded_at;
 }
 
-export async function verifiedAccess(appUserId: string, apiKey: string, now: number, request = fetch): Promise<Access> {
+export async function verifiedAccess(appUserId: string, apiKey: string, now: number, request = fetch, mode: ReceiptMode = 'sandbox'): Promise<Access> {
+  const sandboxPurchase = (receipt: Record<string, unknown>) => countedPurchase(receipt, mode);
   const response = await request(`https://api.revenuecat.com/v1/subscribers/${appUserId}`, {
     headers: { Authorization: `Bearer ${apiKey}` }, redirect: 'error', signal: AbortSignal.timeout(5_000),
   });
@@ -19,7 +27,7 @@ export async function verifiedAccess(appUserId: string, apiKey: string, now: num
   const entitlements = record(subscriber.entitlements);
   const subscriptions = record(subscriber.subscriptions);
 
-  const endings = ENDING_PRODUCTS.flatMap(({ item, productId }) => {
+  const dated = ENDING_PRODUCTS.flatMap(({ item, productId }) => {
     const receipts = purchases[productId];
     if (receipts === undefined) return [];
     if (!Array.isArray(receipts)) throw new Error('Invalid ending purchases');
@@ -29,8 +37,8 @@ export async function verifiedAccess(appUserId: string, apiKey: string, now: num
       return date;
     });
     return paidDates.length ? [{ id: item.id, date: Math.min(...paidDates) }] : [];
-  }).sort((left, right) => left.date - right.date || left.id.localeCompare(right.id))
-    .slice(0, ENDING_PURCHASE_LIMIT).map(({ id }) => id);
+  });
+  const endings = limitEndingsPerSeries(dated);
 
   const entitlement = entitlements[PLAN_ENTITLEMENT] === undefined ? null : record(entitlements[PLAN_ENTITLEMENT]);
   const identifier = entitlement?.product_identifier;
@@ -46,5 +54,5 @@ export async function verifiedAccess(appUserId: string, apiKey: string, now: num
   }
   const usedMonthly = Object.entries(subscriptions).some(([id, purchase]) =>
     planFromProduct(id) === 'monthly' && sandboxPurchase(record(purchase)));
-  return { endings, plan, creditEligible: endings.length >= ENDING_PURCHASE_LIMIT && !usedMonthly };
+  return { endings, plan, creditEligible: anySeriesCapped(endings) && !usedMonthly };
 }

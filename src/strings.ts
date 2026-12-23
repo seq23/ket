@@ -87,8 +87,6 @@ const strings = {
   playEnding: ['Play ending', 'Reproduzir final', 'Lire la fin', 'Reproducir final', '播放结局'],
   pauseEnding: ['Pause ending', 'Pausar final', 'Mettre la fin en pause', 'Pausar final', '暂停结局'],
   closeEnding: ['Close ending', 'Fechar final', 'Fermer la fin', 'Cerrar final', '关闭结局'],
-  planRequired: ['Plan required', 'Requer assinatura', 'Abonnement requis', 'Requiere suscripción', '需要订阅'],
-  endingLimit: ['You’ve bought {count} endings. More endings require a plan.', 'Você comprou {count} finais. Para ver mais, é preciso assinar.', 'Vous avez acheté {count} fins. Abonnez-vous pour en voir d’autres.', 'Has comprado {count} finales. Para ver más, necesitas una suscripción.', '你已购买 {count} 个结局。订阅后可观看更多结局。'],
   previewEndingPrice: ['Preview ending price {price}', 'Preço do final na prévia: {price}', 'Prix de la fin en aperçu : {price}', 'Precio del final en la vista previa: {price}', '结局预览价格：{price}'],
   confirmPurchase: ['Confirm purchase', 'Confirmar compra', 'Confirmer l’achat', 'Confirmar compra', '确认购买'],
   oneTimeCharge: ['One-time charge of {price} for this ending.', 'Pagamento único de {price} por este final.', 'Paiement unique de {price} pour cette fin.', 'Pago único de {price} por este final.', '此结局一次性收费 {price}。'],

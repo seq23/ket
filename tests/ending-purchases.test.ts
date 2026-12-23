@@ -88,16 +88,33 @@ test('rejects forged ownership and unsigned media, and a verified grant only ope
   assert.equal((await clip.arrayBuffer()).byteLength, 64);
 });
 
-test('rejects a fourth purchase using store history across series', async () => {
+test('the three-ending limit counts per series: a full series blocks only itself', async () => {
   const { send, pay } = fixture();
-  for (const ending of fixtures.slice(0, ENDING_PURCHASE_LIMIT - 1)) pay(ending);
-  const thirdCheckout = await send('/v1/reserve', { ...requestEnding(third), count: 0 });
-  assert.equal(thirdCheckout.status, 200);
-  pay(third);
-  const fourthCheckout = await send('/v1/reserve', { ...requestEnding(fourth), count: 0 });
-  assert.equal(fourthCheckout.status, 409);
-  assert.equal((await fourthCheckout.json<{ error: string }>()).error, 'ineligible');
-  assert.equal((await send('/v1/media', requestEnding(fourth))).status, 403);
+  const seriesId = ENDING_PRODUCTS[0].seriesId;
+  const inSeries = ENDING_PRODUCTS.filter((product) => product.seriesId === seriesId);
+  assert.equal(inSeries.length, ENDING_PURCHASE_LIMIT);
+  for (const ending of inSeries) pay(ending);
+  const again = await send('/v1/reserve', { ...requestEnding(inSeries[0]), count: 0 });
+  assert.equal(again.status, 409);
+  assert.equal((await again.json<{ error: string }>()).error, 'ineligible');
+  for (const other of [second, third, fourth]) {
+    assert.notEqual(other.seriesId, seriesId);
+    const reserved = await send('/v1/reserve', { ...requestEnding(other), count: 0 });
+    assert.equal(reserved.status, 200);
+    await send('/v1/cancel', { ending: other.item.id, reservation: (await reserved.json<{ reservation: string }>()).reservation });
+  }
+  const access = await (await send('/v1/access')).json<Access>();
+  assert.equal(access.endings.length, ENDING_PURCHASE_LIMIT);
+  assert.equal(access.creditEligible, true);
+});
+
+test('endings spread across different series never use up the plan credit or block a purchase', async () => {
+  const { send, pay } = fixture();
+  for (const ending of fixtures.slice(0, 3)) pay(ending);
+  const access = await (await send('/v1/access')).json<Access>();
+  assert.equal(access.endings.length, 3);
+  assert.equal(access.creditEligible, false);
+  assert.equal((await send('/v1/reserve', { ...requestEnding(fourth), count: 0 })).status, 200);
 });
 
 test('keeps one checkout per customer and retries only the same ending while its receipt is pending', async () => {
@@ -188,11 +205,91 @@ test('a client-reported interstitial dismissal cannot grant an episode or an end
   assert.equal((await send('/v1/media', { ...requestEnding(first), ...claim })).status, 403);
 });
 
+async function adTicket(send: ReturnType<typeof fixture>['send'], episode: string) {
+  const response = await send('/v1/ad-start', { episode });
+  assert.equal(response.status, 200);
+  return (await response.json<{ ticket: string }>()).ticket;
+}
+
+async function later<T>(milliseconds: number, run: () => Promise<T>) {
+  const real = Date.now;
+  Date.now = () => real() + milliseconds;
+  try { return await run(); } finally { Date.now = real; }
+}
+
+test('a free viewer gets episode 7 after one shown or closed ad, and a ticket is needed', async () => {
+  const { send } = fixture();
+  const episode = PROTECTED_EPISODES[0];
+  for (const outcome of ['shown', 'closed']) {
+    const ticket = await adTicket(send, episode.id);
+    const opened = await later(2_000, () => send('/v1/media', { episode: episode.id, ad: { ticket, outcome } }));
+    assert.equal(opened.status, 200);
+    const { url } = await opened.json<{ url: string }>();
+    assert.equal((await send(url, undefined, '', { Range: 'bytes=0-63' })).status, 206);
+  }
+  assert.equal((await send('/v1/media', { episode: episode.id, ad: { outcome: 'closed' } })).status, 403);
+  assert.equal((await send('/v1/media', { episode: episode.id, ad: { ticket: 'not-a-ticket', outcome: 'closed' } })).status, 403);
+});
+
+test('an ad ticket is refused for another customer, another episode, a bad outcome, a rushed claim or an old ticket', async () => {
+  const { send } = fixture();
+  const other = fixture();
+  const [episode, otherEpisode] = PROTECTED_EPISODES;
+  const ticket = await adTicket(send, episode.id);
+  const claim = (body: object, who = send, milliseconds = 2_000) => later(milliseconds, async () => (await who('/v1/media', body)).status);
+  assert.equal(await claim({ episode: episode.id, ad: { ticket, outcome: 'closed' } }, other.send), 403);
+  assert.equal(await claim({ episode: otherEpisode.id, ad: { ticket, outcome: 'closed' } }), 403);
+  assert.equal(await claim({ episode: episode.id, ad: { ticket, outcome: 'rewarded' } }), 403);
+  assert.equal(await claim({ episode: episode.id, ad: { ticket, outcome: 'closed' } }, send, 0), 403);
+  assert.equal(await claim({ episode: episode.id, ad: { ticket, outcome: 'closed' } }, send, 11 * 60_000), 403);
+  assert.equal(await claim({ episode: episode.id, ad: { ticket, outcome: 'closed' } }), 200);
+  const forged = `${Date.now() - 5_000}.${'0'.repeat(64)}`;
+  assert.equal(await claim({ episode: episode.id, ad: { ticket: forged, outcome: 'closed' } }), 403);
+  assert.equal((await send('/v1/ad-start', { episode: 'no-such-episode' })).status, 404);
+  assert.equal((await send('/v1/ad-start', requestEnding(first))).status, 404);
+});
+
+test('no ad available still unlocks the episode, and an ad never opens a paid ending', async () => {
+  const { send } = fixture();
+  const episode = PROTECTED_EPISODES[0];
+  const ticket = await adTicket(send, episode.id);
+  assert.equal((await send('/v1/media', { episode: episode.id, ad: { ticket, outcome: 'unavailable' } })).status, 200);
+  const endingTicket = await adTicket(send, episode.id);
+  assert.equal((await send('/v1/media', { ...requestEnding(first), ad: { ticket: endingTicket, outcome: 'unavailable' } })).status, 403);
+});
+
+test('a rewatch plays without a second ad, only for that customer and that episode', async () => {
+  const { send } = fixture();
+  const other = fixture();
+  const [episode, otherEpisode] = PROTECTED_EPISODES;
+  const ticket = await adTicket(send, episode.id);
+  const watched = await later(2_000, () => send('/v1/media', { episode: episode.id, ad: { ticket, outcome: 'closed' } }));
+  const { cleared } = await watched.json<{ cleared: string }>();
+  assert.match(cleared, /^[a-f0-9]{64}$/);
+  assert.equal((await send('/v1/media', { episode: episode.id })).status, 403);
+  const rewatch = await send('/v1/media', { episode: episode.id, cleared });
+  assert.equal(rewatch.status, 200);
+  const { url } = await rewatch.json<{ url: string }>();
+  assert.equal((await send(url, undefined, '', { Range: 'bytes=0-63' })).status, 206);
+  assert.equal((await send('/v1/media', { episode: otherEpisode.id, cleared })).status, 403);
+  assert.equal((await other.send('/v1/media', { episode: episode.id, cleared })).status, 403);
+  assert.equal((await send('/v1/media', { episode: episode.id, cleared: '0'.repeat(64) })).status, 403);
+  assert.equal((await send('/v1/media', { ...requestEnding(first), cleared })).status, 403);
+});
+
+test('an outage while checking a plan refuses the ad unlock instead of opening the episode', async () => {
+  const { send, outage } = fixture();
+  const episode = PROTECTED_EPISODES[0];
+  const ticket = await adTicket(send, episode.id);
+  outage();
+  assert.equal((await later(2_000, () => send('/v1/media', { episode: episode.id, ad: { ticket, outcome: 'closed' } }))).status, 503);
+});
+
 test('credit uses verified ending history and only one subscription checkout can open', async () => {
   const { send, pay, subscribe } = fixture();
   const credit = { plan: 'monthly', credit: true, count: 3 };
   assert.equal((await send('/v1/reserve', credit)).status, 409);
-  for (const ending of fixtures.slice(0, ENDING_PURCHASE_LIMIT)) pay(ending);
+  for (const ending of ENDING_PRODUCTS.slice(0, ENDING_PURCHASE_LIMIT)) pay(ending);
   assert.equal((await send('/v1/reserve', { ...credit, credit: false })).status, 409);
   const concurrent = await Promise.all([send('/v1/reserve', credit), send('/v1/reserve', credit),
     send('/v1/reserve', { plan: 'yearly', credit: false })]);

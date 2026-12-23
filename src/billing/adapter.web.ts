@@ -1,17 +1,17 @@
 // Copied from: keepmyproof src/billing/revenuecat.web.ts @ 7155163239fc8872fa91679a73322c10267f6557
-import { ENDING_PRICE_USD, ENDING_PRODUCTS, ENDING_PURCHASE_LIMIT, PLAN_FIRST_MONTH_CENTS, PLANS, PROTECTED_EPISODES,
-  freeAccess, hasPlan, ownsEnding, priceUSD, type Access, type Plan } from './products';
+import { ENDING_PRICE_USD, ENDING_PRODUCTS, PLAN_FIRST_MONTH_CENTS, PLANS, PROTECTED_EPISODES,
+  anySeriesCapped, freeAccess, hasPlan, limitEndingsPerSeries, ownsEnding, priceUSD, seriesEndingsCapped, type Access, type Plan } from './products';
 import { buyPlan, type Billing, type PlanQuote } from './purchase';
 
 const key = 'ket.preview.endings';
 const planKey = 'ket.preview.plan';
 function access(): Access {
   const stored = JSON.parse(window.localStorage.getItem(key) ?? '[]') as unknown;
-  const endings = ENDING_PRODUCTS.filter(({ item }) => Array.isArray(stored) && stored.includes(item.id))
-    .map(({ item }) => item.id).slice(0, ENDING_PURCHASE_LIMIT);
+  const endings = limitEndingsPerSeries(ENDING_PRODUCTS.filter(({ item }) => Array.isArray(stored) && stored.includes(item.id))
+    .map(({ item }, date) => ({ id: item.id, date })));
   const purchased = JSON.parse(window.localStorage.getItem(planKey) ?? 'null') as Access['plan'];
   return { endings, plan: purchased && hasPlan({ ...freeAccess, plan: purchased }) ? purchased : null,
-    creditEligible: endings.length >= ENDING_PURCHASE_LIMIT && purchased?.kind !== 'monthly' };
+    creditEligible: anySeriesCapped(endings) && purchased?.kind !== 'monthly' };
 }
 function deny(): never { throw new Error('STORE_UNAVAILABLE'); }
 
@@ -31,7 +31,8 @@ export const billing: Billing = process.env.EXPO_PUBLIC_KET_PREVIEW === '1' ? {
   },
   async buy(id, quote) {
     const { endings } = access();
-    if (hasPlan(access()) || endings.length >= ENDING_PURCHASE_LIMIT || endings.includes(id) || quote.price !== ENDING_PRICE_USD ||
+    const seriesId = ENDING_PRODUCTS.find(({ item }) => item.id === id)?.seriesId ?? '';
+    if (hasPlan(access()) || seriesEndingsCapped(endings, seriesId) || endings.includes(id) || quote.price !== ENDING_PRICE_USD ||
       !ENDING_PRODUCTS.some(({ item }) => item.id === id)) deny();
     window.localStorage.setItem(key, JSON.stringify([...endings, id]));
     return { outcome: 'verified', access: access() };

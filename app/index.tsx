@@ -9,8 +9,8 @@ import { LANGUAGE_NAMES, LANGUAGE_TAGS, type StringKey } from '../src/strings';
 import { EndingPlayer, EpisodePlayer, IconButton } from '../src/episode-player';
 import { EpisodeAd, episodeAdsEnabled } from '../src/episode-ad';
 import { billing } from '../src/billing/adapter';
-import { ENDING_PRICE_USD, ENDING_PURCHASE_LIMIT, PLANS, PLAN_CREDIT_CENTS, PLAN_FIRST_MONTH_CENTS,
-  freeAccess, hasPlan, ownsEnding, priceUSD, type Access, type Plan } from '../src/billing/products';
+import { ENDING_PRICE_USD, PLANS, PLAN_FIRST_MONTH_CENTS,
+  ENDING_PRICE_CENTS, freeAccess, hasPlan, ownsEnding, priceUSD, seriesEndingsCapped, type Access, type Plan } from '../src/billing/products';
 import type { PlanQuote, Quote, ReminderStatus } from '../src/billing/purchase';
 import { posterColors, themes, type Theme } from '../src/theme';
 import { useWatchHistory } from '../src/use-watch-history';
@@ -441,7 +441,7 @@ function Finale({ series, theme, initialEnding, onAccess, onPlans, onClose }: {
     void run(async () => {
       const latest = await refresh();
       if (ownsEnding(latest, item.id)) await play(item);
-      else if (latest.endings.length < ENDING_PURCHASE_LIMIT) {
+      else if (!seriesEndingsCapped(latest.endings, series.id)) {
         setConfirmation({ item, quote: await billing.quote(item.id) });
       }
     });
@@ -468,7 +468,6 @@ function Finale({ series, theme, initialEnding, onAccess, onPlans, onClose }: {
     else onClose();
   }
 
-  const capped = (access?.endings.length ?? 0) >= ENDING_PURCHASE_LIMIT;
   if (playback) return <EndingPlayer series={series} item={playback.item} source={playback.source} theme={theme} onClose={close} />;
   return (
     <Drawer theme={theme} title={t(confirmation ? 'confirmPurchase' : 'chooseEnding')} onClose={close}>
@@ -484,10 +483,6 @@ function Finale({ series, theme, initialEnding, onAccess, onPlans, onClose }: {
       ) : (
         <>
           <Body theme={theme}>{series.title}</Body>
-          {capped && !hasPlan(access) && <>
-            <Body theme={theme}>{t('endingLimit', { count: ENDING_PURCHASE_LIMIT })}</Body>
-            <Action theme={theme} title={t('viewPlans')} icon="card-outline" onPress={onPlans} />
-          </>}
           {!!message && <Action theme={theme} title={t('checkPurchases')} icon="refresh-outline" disabled={busy}
             onPress={() => void run(async () => { await refresh(); })} />}
           {series.endings.map((item) => {
@@ -500,9 +495,9 @@ function Finale({ series, theme, initialEnding, onAccess, onPlans, onClose }: {
                 <Body theme={theme}>{t('ending', { number: item.number })}</Body>
                 <Heading theme={theme}>{item.title}</Heading>
                 <Body theme={theme}>{endingTease(series, item, locale)}</Body>
-                <Action theme={theme} title={t(owned ? 'watchEnding' : capped ? 'planRequired' : 'buyEnding')}
-                  icon={owned ? 'play-outline' : capped ? 'lock-closed-outline' : 'card-outline'}
-                  testID={`choose-ending-${item.number}`} disabled={busy || !access || (!owned && capped)} onPress={() => choose(item)} />
+                <Action theme={theme} title={t(owned ? 'watchEnding' : 'buyEnding')}
+                  icon={owned ? 'play-outline' : 'card-outline'}
+                  testID={`choose-ending-${item.number}`} disabled={busy || !access} onPress={() => choose(item)} />
               </View>
             );
           })}
@@ -578,7 +573,7 @@ function PlanScreen({ theme, access, onAccess, onClose }: {
       </> : <>
         <Body theme={theme}>{t('planBenefit')}</Body>
         {access.creditEligible && <Body theme={theme}>{previewPurchasesEnabled
-          ? t('firstMonthCredit', { spent: priceUSD(PLAN_CREDIT_CENTS).replace('.00', ''), price: priceUSD(PLAN_FIRST_MONTH_CENTS) })
+          ? t('firstMonthCredit', { spent: priceUSD(access.endings.length * ENDING_PRICE_CENTS), price: priceUSD(PLAN_FIRST_MONTH_CENTS) })
           : t('checkCredit')}</Body>}
         {(Object.keys(PLANS) as Plan[]).map((plan) => (
           <Action key={plan} theme={theme} testID={`plan-${plan}`}
