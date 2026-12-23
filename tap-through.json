@@ -52,7 +52,10 @@
         { "id": "ad-before-eight", "swipe": "up", "see": "Test ad", "seeId": "preview-interstitial", "disabledId": "close-test-ad", "media": "paused" },
         { "id": "open-eight", "tapId": "close-test-ad", "see": "Episode 8 of 20", "media": "playing", "hideId": "preview-interstitial" },
         { "id": "autoplay-into-ad", "finishClip": true, "see": "Test ad", "seeId": "preview-interstitial", "disabledId": "close-test-ad", "media": "paused" },
-        { "id": "autoplay-nine", "tapId": "close-test-ad", "see": "Episode 9 of 20", "media": "playing", "hideId": "preview-interstitial" }
+        { "id": "autoplay-nine", "tapId": "close-test-ad", "see": "Episode 9 of 20", "media": "playing", "hideId": "preview-interstitial" },
+        { "id": "reopen-for-rewatch", "tapId": "open-episodes", "see": "Episodes", "seeId": "episode-7" },
+        { "id": "rewatch-seven-no-ad", "tapId": "episode-7", "see": "Episode 7 of 20", "media": "playing", "hideId": "preview-interstitial" },
+        { "id": "resume-seven-after-reload", "reload": true, "see": "Episode 7 of 20", "media": "playing", "hideId": "preview-interstitial" }
       ]
     },
     {
