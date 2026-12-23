@@ -4,9 +4,10 @@
     { "text": "Six diaspora-centred series", "on": "store/listing.md", "code": "src/catalog.ts", "built": "browse-series:browse" },
     { "text": "First six episodes are free without ads", "on": "store/listing.md", "code": "app/index.tsx", "built": "free-episodes:open-six" },
     { "text": "Later episodes play after an ad in the preview", "on": "store/listing.md", "code": "src/episode-ad.web.tsx", "built": "automatic-episode-ads:open-seven" },
+    { "text": "Privacy Policy and Terms of Use drafts in the app", "on": "store/listing.md", "code": "src/legal.ts", "built": "legal-drafts:terms" },
     { "text": "Three endings per finale", "on": "store/listing.md", "code": "app/index.tsx", "built": "monthly-credit-and-restore:reach-finale-from-playback" },
     { "text": "A one-time ending purchase at the quoted price", "on": "src/strings.ts", "code": "src/billing/purchase.ts", "built": "ending-purchase:ending-playback" },
-    { "text": "Three ending purchases across the catalog", "on": "src/strings.ts", "code": "worker/index.ts", "built": "monthly-credit-and-restore:fourth-blocked" },
+    { "text": "Three ending purchases per series", "on": "src/strings.ts", "code": "worker/index.ts", "built": "monthly-credit-and-restore:other-series-quote" },
     { "text": "Monthly plan credit and recurring price in the preview", "on": "src/strings.ts", "code": "src/billing/products.ts", "built": "monthly-credit-and-restore:monthly-reminder" },
     { "text": "Yearly plan recurring price in the preview", "on": "src/strings.ts", "code": "src/billing/products.ts", "built": "yearly-plan-reminder:subscribe" },
     { "text": "Subscribers watch episodes and endings without ads", "on": "store/listing.md; src/strings.ts", "code": "app/index.tsx", "built": "monthly-credit-and-restore:play-seven" },
@@ -96,11 +97,18 @@
         { "id": "close-finale", "tapRole": { "role": "button", "name": "Close" }, "see": "Preview finale" },
         { "id": "browse", "tapRole": { "role": "button", "name": "Back" }, "see": "Browse series" },
         { "id": "other-series", "tapId": "series-heir-from-accra", "see": "Preview finale" },
-        { "id": "fourth-blocked", "tap": "Preview finale", "see": "View plans", "disabledId": "choose-ending-1" },
-        { "id": "credit", "tap": "View plans", "see": "You’ve spent $3. Your first month is $1.99." },
+        { "id": "other-series-open", "tap": "Preview finale", "see": "Choose an ending", "seeId": "choose-ending-1" },
+        { "id": "other-series-quote", "tapId": "choose-ending-1", "see": "Confirm purchase" },
+        { "id": "other-series-close-quote", "tapRole": { "role": "button", "name": "Close" }, "see": "Choose an ending" },
+        { "id": "other-series-close", "tapRole": { "role": "button", "name": "Close" }, "see": "Preview finale" },
+        { "id": "profile-plans", "tap": "Profile", "see": "View plans" },
+        { "id": "credit", "tap": "View plans", "see": "You’ve spent $2.97. Your first month is $1.99." },
         { "id": "monthly-reminder", "tapId": "plan-monthly", "see": "Renews at $4.99 every month until you cancel." },
         { "id": "subscribe", "tap": "Subscribe · $1.99", "see": "Plan active" },
-        { "id": "endings-unlocked", "tap": "Continue", "see": "Choose an ending" },
+        { "id": "plan-continue", "tap": "Continue", "see": "Cancel renewal (preview)" },
+        { "id": "back-to-player", "tapRole": { "role": "tab", "name": "For you" }, "seeId": "open-series" },
+        { "id": "series-after-plan", "tapId": "open-series", "see": "Episodes" },
+        { "id": "endings-unlocked", "tap": "Preview finale", "see": "Choose an ending" },
         { "id": "included-ending", "tapId": "choose-ending-1", "seeId": "ending-player", "media": "playing" },
         { "id": "close-ending", "tapRole": { "role": "button", "name": "Close ending" }, "see": "Choose an ending" },
         { "id": "back-to-series", "tapRole": { "role": "button", "name": "Close" }, "see": "Episodes" },
@@ -112,6 +120,18 @@
         { "id": "profile", "tap": "Profile", "see": "Cancel renewal (preview)" },
         { "id": "restore", "tap": "Restore purchases", "see": "Purchases restored." },
         { "id": "cancel", "tap": "Cancel renewal (preview)", "seeId": "plan-expiry" }
+      ]
+    },
+    {
+      "name": "legal-drafts",
+      "start": "/",
+      "steps": [
+        { "id": "profile", "tap": "Profile", "see": "Privacy Policy" },
+        { "id": "privacy", "tapId": "legal-privacy", "seeId": "legal-privacy-draft", "see": "DRAFT for counsel review" },
+        { "id": "close-privacy", "tapRole": { "role": "button", "name": "Close" }, "see": "Terms of Use" },
+        { "id": "terms", "tapId": "legal-terms", "seeId": "legal-terms-draft" },
+        { "id": "close-terms", "tapRole": { "role": "button", "name": "Close" }, "see": "Terms of Use" },
+        { "id": "plans", "tap": "View plans", "seeId": "plan-privacy" }
       ]
     },
     {
